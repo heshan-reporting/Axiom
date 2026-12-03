@@ -55,6 +55,10 @@
   "v": "r55",
   "sha": "37ba84a9f394526b"
  },
+ "studio-partner.css": {
+  "v": "r57",
+  "sha": "e11a0b55d900b29e"
+ },
  "den.css": {
   "v": "r55",
   "sha": "b737430e5193ded2"
@@ -96,12 +100,12 @@
   "sha": "09ca57ede41b3e5b"
  },
  "studio.js": {
-  "v": "r56",
-  "sha": "cdc4ed641edb16d8"
+  "v": "r57",
+  "sha": "2bfe406ca2bc14cc"
  },
  "studio-guided.js": {
-  "v": "r55",
-  "sha": "205522babfe5de6f"
+  "v": "r57",
+  "sha": "0f8744b15675695c"
  },
  "studio-editor.js": {
   "v": "r55",
@@ -118,6 +122,10 @@
  "studio-brandmem.js": {
   "v": "r55",
   "sha": "c2fdd7cec9c075a4"
+ },
+ "studio-partner.js": {
+  "v": "r57",
+  "sha": "0167293a2f298fde"
  },
  "sources.js": {
   "v": "r3",

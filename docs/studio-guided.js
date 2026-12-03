@@ -683,5 +683,5 @@
     </aside>`;
   }
 
-  window.STFlow = { Wizard, BriefWorkspace, ObjectivesStep, StrategyStep, DirectionsBoard, CopyStart, StaleCopy, ProductionModes, ProcessingCard, LockedStage, ImpactDialog, ContextPanel, MaterialComposer, materialSources, STEP_WORD, STEP_LABEL, TYPES, TYPE_CHANNELS };
+  window.STFlow = { Wizard, BriefWorkspace, ExpressPlan, ObjectivesStep, StrategyStep, DirectionsBoard, CopyStart, StaleCopy, ProductionModes, ProcessingCard, LockedStage, ImpactDialog, ContextPanel, MaterialComposer, materialSources, STEP_WORD, STEP_LABEL, TYPES, TYPE_CHANNELS };
 })();

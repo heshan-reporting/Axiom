@@ -4241,6 +4241,10 @@
     const [clientId, setClientId] = useState(saved0.client && CLIENTS0.some(c => c.id === saved0.client) ? saved0.client : (CLIENTS0[0] ? CLIENTS0[0].id : 'mca'));
     const [lib, setLib] = useState(null); const [libErr, setLibErr] = useState('');
     const [status, setStatus] = useState(null);
+    /* 3 December 2026 (option 3 of the four UI options, the owner's choice): the Partner view - one conversation beside one tile, a
+       front on the Express build (docs/studio-partner.js) - is the default; the classic workspace is one press away and remembered */
+    const [ui, setUi0] = useState(() => { try { return localStorage.getItem('ax_studio_ui') === 'classic' ? 'classic' : 'partner'; } catch (e) { return 'partner'; } });
+    const setUi = v => { setUi0(v); try { localStorage.setItem('ax_studio_ui', v); } catch (e) {} };
     // S31: a guest link that names its clients (AXIOM_GUEST_KEYS "ns") sees only those clients; the worker refuses the others anyway
     const scope = status && Array.isArray(status.scope) && status.scope.length ? status.scope : null;
     const CLIENTS = scope ? scope.map(id => CLIENTS0.find(c => c.id === id) || { id, name: id }) : CLIENTS0;
@@ -5224,6 +5228,7 @@
         </div>` : html`<div class="st-proj"><div class="st-proj-row"><b class="st-libword">Project library</b><select class="st-sel st-client" value=${clientId} onChange=${e => switchClient(e.target.value)} aria-label="Client">${CLIENTS.filter(c => !c.test).map(c => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}${CLIENTS.some(c => c.test) ? html`<optgroup label="Synthetic test clients">${CLIENTS.filter(c => c.test).map(c => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</optgroup>` : null}</select></div></div>`}
       ${p ? html`<${Flow} flow=${flow} at=${stage} onGo=${goStage} />` : null}
       <div class="st-head-r">
+        ${window.STPartner ? html`<button class="st-uiswitch" onClick=${() => setUi('partner')} title="One conversation beside one tile: say what to change, approve when it is right">Partner view</button>` : null}
         ${p && (p.readOnly || !canWrite()) ? html`<span class="st-ro-phone" role="note" title=${p.readOnly ? (p.readOnlyWhy === 'guest_live' ? 'Live client work: read-only for a guest link' : 'Legacy work: read-only') : 'This key can look, compare and export; it cannot change anything'}>read-only</span>` : null}
         ${p && !p.readOnly && canWrite() ? html`<span class=${'st-save ' + saveKind} role="status" aria-live="polite" title=${saveTitle}>${saveWord}${saveSt.err ? html` <button class="ov-link" onClick=${() => { setSaveSt(s => Object.assign({}, s, { err: null })); flushCopy(saveSt.err.asset); }}>retry</button>` : null}</span>` : null}
         ${p ? html`<button class=${'st-activity' + (liveJobs.length ? ' on' : '') + ((p.jobs || []).some(j => j.state === 'failed') ? ' bad' : '')} onClick=${() => { setActOpen(true); const el = document.querySelector('#studio-root .st-workspace-activity'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); else setView('jobs', true); }} aria-label=${liveJobs.length ? liveJobs.length + ' job' + (liveJobs.length === 1 ? '' : 's') + ' running or queued; show the activity' : 'No jobs running; open Jobs'} title=${liveJobs.length ? 'Show what is running now' : 'Open the jobs list'}>${liveJobs.length ? html`<span class="st-work-beacon live small" aria-hidden="true"></span>${liveJobs.length} running` : (p.jobs || []).some(j => j.state === 'failed') ? html`<span class="st-work-beacon failed small" aria-hidden="true"></span>needs attention` : 'Jobs'}</button>` : null}
@@ -5333,6 +5338,40 @@
     const drawerMode = useNarrow('(max-width: 1180px)'); const inspToggle = useRef(null);
     useEffect(() => { if (!inspOpen) return; const h = e => { if (e.key === 'Escape') { setInspOpen(false); setTimeout(() => { try { if (inspToggle.current) inspToggle.current.focus(); } catch (x) {} }, 0); } }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [inspOpen]);
     useEffect(() => { if (!inspOpen || !drawerMode) return; const t = setTimeout(() => { const vis = sel => Array.from(document.querySelectorAll(sel)).find(x => x.getClientRects().length > 0 && !x.disabled); const el = vis('#st-inspector [role="tab"][tabindex="0"]') || vis('#st-inspector button'); if (el) try { el.focus(); } catch (x) {} }, 60); return () => clearTimeout(t); }, [inspOpen, drawerMode]);
+    const dialogs = html`
+      ${dialog && dialog.kind === 'clickup' && p ? html`<${ClickupDialog} ready=${dialog.ready} client=${client} p=${p} onClose=${() => setDialog(null)} />` : null}
+      ${panel && p ? html`<${ClientPanel} p=${p} kind=${panel} onClose=${() => setPanel(null)} onChanged=${() => { setCtxTick(t => t + 1); loadLib(); }} />` : null}
+      ${impactQ && F ? html`<${F.ImpactDialog} q=${impactQ} onAnswer=${answerImpact} />` : null}
+      <${AskHost} />
+      ${editConflict ? html`<${ConflictDialog} c=${editConflict} onDone=${v => editConflict.res(v)} />` : null}
+      ${dialog && dialog.kind === 'reason' ? html`<${ReasonDialog} title=${dialog.both ? 'Approve the words and the design' : (dialog.what === 'approve' ? 'Approve ' : 'Reject ') + dialog.part} prompt=${'On ' + dialog.title + ', version ' + dialog.version + ' (the current one). Approval is recorded as client acceptance of this exact version, never as performance.' + (dialog.browserOnly && dialog.browserOnly.length ? ' The ' + dialog.browserOnly.map(m => m.role).join(' and ') + ' ' + (dialog.browserOnly.length === 1 ? 'was' : 'were') + ' checked in the browser only (' + dialog.browserOnly.map(m => m.why).join('; ') + '): look at ' + (dialog.browserOnly.length === 1 ? 'it' : 'them') + ' on the tile first. The approval records this.' : '') + (dialog.copyOpen && dialog.copyOpen.length ? ' The copy still carries ' + dialog.copyOpen.join(', ') + ' (see the checks): approve only if that is what the client accepted. The approval records it.' : '')} onDone=${recordDecision} />` : null}
+    `;
+    const PT = window.STPartner;
+    if (ui === 'partner' && PT && !intake && !panel) {
+      const toClassic = v => { setUi('classic'); if (pidRef.current) setView(v || (p && p.assets && p.assets.length ? 'board' : 'brief'), true); };
+      const S = { p, pid, lib, libErr, client, clientId, kit, status, prov, busy, now, exportState, selAsset, campName: p ? campName : '', durations: (status || {}).durations,
+        setSel: id => { setSelAsset(id); setSelField(null); }, loadLib, switchClient, openProject, closeProject, createGuided, analyseGuided, confirmPlan, noResponseExpress, intelDecision,
+        chooseExpress, directGuided, produceMode, directTeam, repairLayout, putLayout, approveBoth, doExport, retryJob, cancelJob, pickAlternative, decideProposal, generateImagery, restore, reload, toClassic,
+        measure: async id => { const okd = await composeExport(pRef.current, id); await reload(); return okd; } };
+      const yc = status && status.you && status.you.calls; const left = yc && yc.cap > 0 ? Math.max(0, yc.cap - (yc.used || 0)) : null;
+      const pbody = !pid ? html`<${PT.Start} S=${S} />` : !p ? html`<div class="stp-opening" aria-busy="true">${starting ? html`<${StartingCard} s=${starting} />` : html`<span>${busy || 'Opening the project...'}</span> <button class="ov-link" onClick=${closeProject}>All projects</button>`}</div>` : html`<${PT.Work} key=${p.id} S=${S} />`;
+      return html`<div ref=${rootRef} class=${'st stp-mode' + (p ? ' has-project' : '')} data-ui="partner" data-theme=${theme.source} data-st-theme=${appearance} style=${{ '--st-client-accent': theme.accent, '--st-client-ink': theme.ink, '--st-client-accent-light': theme.accentLight, '--st-client-ink-light': theme.inkLight }}>
+        <header class="st-head stp-head">
+          <button class="st-back" onClick=${backToAxiom} title="Back to AXIOM: the newsroom and every other view (the Studio keeps your place)" aria-label="Back to AXIOM"><${Icon} n="back" size=${15} /><span>AXIOM</span></button>
+          <span class="st-hbrand"><span class="st-appname">Creative Studio</span></span>
+          ${!pid ? html`<label class="stp-sr" for="stp-client">Client</label><select id="stp-client" class="st-sel st-client" value=${clientId} onChange=${e => switchClient(e.target.value)}>${CLIENTS.filter(c => !c.test).map(c => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}${CLIENTS.some(c => c.test) ? html`<optgroup label="Synthetic test clients">${CLIENTS.filter(c => c.test).map(c => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</optgroup>` : null}</select>` : null}
+          <span class="stp-head-sp"></span>
+          ${p && (p.readOnly || !canWrite()) ? html`<span class="stp-ro">read-only</span>` : null}
+          ${prov ? html`<span class=${'stp-budget' + (prov.claude ? '' : ' bad')} title=${prov.claude ? 'Model calls you can still make today' : 'Claude is not configured on the worker'}>${!prov.claude ? 'Models not configured' : left != null ? left + ' calls left today' : 'Models ready'}</span>` : null}
+          <button class="stp-switch" onClick=${() => toClassic(null)} title="The full workspace: every step, the canvas, the brand and the jobs. Your place is kept.">Classic Studio</button>
+        </header>
+        ${status && status.build && buildN(status.build) && buildN(status.build) < PAGE_NEEDS_BUILD ? html`<div class="st-offline st-buildwarn" role="alert"><b>The worker is older than this page.</b> <span>It answers build ${status.build}; this page expects studio-p${PAGE_NEEDS_BUILD} or later.</span></div>` : null}
+        ${!online ? html`<div class="st-offline" role="status" aria-live="polite"><b>You are offline.</b> <span>Nothing is generated, approved or exported until the connection returns.</span></div>` : null}
+        <${Notice} n=${notice} onClose=${() => setNotice(null)} /><${OpsLine} />
+        <main class="stp-main" aria-label="Workspace"><${PanelBoundary} name="partner" label="Partner view" reset=${pid || ''}>${pbody}</${PanelBoundary}></main>
+        ${dialogs}
+      </div>`;
+    }
     return html`<div ref=${rootRef} class=${'st' + (p ? ' has-project' : '') + (inRefine ? ' has-asset' : '') + (preview && inRefine ? ' previewing' : '')} data-stage=${stage} data-theme=${theme.source} data-st-theme=${appearance} style=${{ '--st-client-accent': theme.accent, '--st-client-ink': theme.ink, '--st-client-accent-light': theme.accentLight, '--st-client-ink-light': theme.inkLight }}>
       ${header}
       ${helpPanel}
@@ -5352,12 +5391,7 @@
           <div class="st-partner-wrap" id="st-tab-director" role=${inRefine ? 'tabpanel' : undefined} aria-labelledby=${inRefine ? 'st-tabbtn-director' : undefined} hidden=${inRefine && tab !== 'director'}><${PanelBoundary} name="director" label="Creative Partner" reset=${(p ? p.id : '') + ':' + (selAsset || '')}>${partnerEl}</${PanelBoundary}></div>
         </aside>${inRefine ? html`<button class="st-insp-toggle btn sm" ref=${inspToggle} aria-expanded=${inspOpen ? 'true' : 'false'} aria-controls="st-inspector" onClick=${() => setInspOpen(!inspOpen)}>${inspOpen ? 'Close panel' : 'Properties and Creative Partner'}</button>` : null}` : early ? null : html`<button class="st-aside-open" onClick=${() => setPartnerOpen(true)} aria-label="Show the Creative Partner">Creative Partner</button>`) : null}
       </div>
-      ${dialog && dialog.kind === 'clickup' && p ? html`<${ClickupDialog} ready=${dialog.ready} client=${client} p=${p} onClose=${() => setDialog(null)} />` : null}
-      ${panel && p ? html`<${ClientPanel} p=${p} kind=${panel} onClose=${() => setPanel(null)} onChanged=${() => { setCtxTick(t => t + 1); loadLib(); }} />` : null}
-      ${impactQ && F ? html`<${F.ImpactDialog} q=${impactQ} onAnswer=${answerImpact} />` : null}
-      <${AskHost} />
-      ${editConflict ? html`<${ConflictDialog} c=${editConflict} onDone=${v => editConflict.res(v)} />` : null}
-      ${dialog && dialog.kind === 'reason' ? html`<${ReasonDialog} title=${dialog.both ? 'Approve the words and the design' : (dialog.what === 'approve' ? 'Approve ' : 'Reject ') + dialog.part} prompt=${'On ' + dialog.title + ', version ' + dialog.version + ' (the current one). Approval is recorded as client acceptance of this exact version, never as performance.' + (dialog.browserOnly && dialog.browserOnly.length ? ' The ' + dialog.browserOnly.map(m => m.role).join(' and ') + ' ' + (dialog.browserOnly.length === 1 ? 'was' : 'were') + ' checked in the browser only (' + dialog.browserOnly.map(m => m.why).join('; ') + '): look at ' + (dialog.browserOnly.length === 1 ? 'it' : 'them') + ' on the tile first. The approval records this.' : '') + (dialog.copyOpen && dialog.copyOpen.length ? ' The copy still carries ' + dialog.copyOpen.join(', ') + ' (see the checks): approve only if that is what the client accepted. The approval records it.' : '')} onDone=${recordDecision} />` : null}
+      ${dialogs}
     </div>`;
   }
 

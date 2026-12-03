@@ -4366,3 +4366,44 @@ request. Reword the instruction". Nothing about the instruction was wrong.
 Harnesses: `tests/studio-explain-test.mjs` (16; the busy case failed on r55), `studio-worker` (the bounded-retries case),
 `studio-journey-browser` (9; journey 6 waits for the attempts the policy allows, and journeys 7 and 8 start with the providers
 answering, so one failure no longer cascades).
+
+## 71. The Partner view (page `?v=r57`, worker unchanged at p79; 3 December 2026)
+
+The owner asked for a smoother, faster Studio and a whole new interface, and chose option 3 of four drawn options (Command,
+Canvas, Partner, Pipeline; the canvas "Creative Studio UI options"): **Partner** - the person says what happened and what to
+change, the Studio builds, and the tile is always in view.
+
+- **A front, not a new engine.** `docs/studio-partner.js` (`window.STPartner = { Start, Work, pieceState }`, styles
+  `docs/studio-partner.css` on the `--sk-*` tokens, so the light and dark themes hold and TK1-TK4 pass) draws two screens and
+  calls only actions StudioApp already has, handed in as one object `S` (createGuided, analyseGuided, confirmPlan,
+  chooseExpress, directGuided, produceMode, directTeam, repairLayout, putLayout, generateImagery, approveBoth, doExport,
+  restore, retryJob, cancelJob, pickAlternative, decideProposal, and `measure` over composeExport). Every rule is the one in
+  force: a paid call states its cost and asks, a person approves (ReasonDialog, words then design of exactly this version), a
+  change of plan or direction asks what to do with the work built on it (ImpactDialog), the worker's checks and walls decide.
+- **Start**: "What do we need to respond to?" - one composer (a link alone is read as a link; Add a link, Upload a file), the
+  channels (Instagram and Facebook to start), the campaign (Axiom decides, a kit campaign, or Standalone), the monitoring feed
+  as cards that add themselves to what is read, and the projects to pick up. Start makes an **express** project
+  (`brief.build: 'express'`, workflow 2, type response) and reads it: one model call, stated on the button.
+- **Work**: the conversation on the left - the material as the person's first message, the reading's summary with the Express
+  plan (`STFlow.ExpressPlan`, now exported) inside it, the directions as cards with "Use this and write the copy (1 model
+  call)", the copy job, Editable or Full AI (`STFlow.ProductionModes`), the dialogue about the piece on screen (the same event
+  kinds the Creative Partner reads), live jobs with their phase and an estimate said as one, and one closing line on where the
+  piece stands with its one action (Fix layout, free; Generate the imagery). Below: Shorter headline and Plainer words (one
+  call each), Another layout (free: the renderer's passing arrangements in turn, saved as a layout version), Generate the
+  imagery or New photo, and the message box (`directTeam` on that piece and its version). On the right: the pieces as chips
+  with their state, the tile drawn by the one renderer, the newest six versions (a press previews one; "Make version N
+  current" restores it), Ask for changes, and **Approve version N**, open only when the piece is ready. The tile on screen is
+  measured and filed when it has no measurement, so its checks and its approval follow without a visit to the canvas. When
+  every piece is approved: Deliver N pieces, then Download the package.
+- **Classic is one press away.** `ax_studio_ui` (`partner` by default, `classic` remembered); the Partner header has Classic
+  Studio, the classic header has Partner view, and Edit by hand opens the piece on the classic canvas. A detailed-build
+  project before its pieces exist says so and continues in the classic workspace; the wizard (a Draft in Studio from another
+  view) still opens as before and lands back in the Partner view.
+- Harnesses: `tests/studio-partner-browser.mjs` (6: the start and the switch both ways, an express project read and planned in
+  one confirmation, the directions and the words, a change sent as one revise job on that piece and version, Edit by hand,
+  approval of exactly this version, a read-only key, axe on both screens). `tests/studio-partner-shots.mjs` saves the screens
+  into the ignored `tests/shots/partner/`. The fixture starts every older harness in the classic workspace
+  (`ax_studio_ui: classic`), as it starts them in the detailed build.
+- **Not done in this release, and next:** the Studio's 1.7 MB of scripts and styles still load with every AXIOM page (loading
+  them only when the Studio opens is the next speed change); the classic workspace still re-reads the whole project after most
+  actions. Neither was measured on the live site from here.

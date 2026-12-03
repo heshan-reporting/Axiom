@@ -3827,6 +3827,14 @@ Generate 5 variations failed on it). Compare a key or text prefix with `substr(c
 "the model declined". Harness: `tests/studio-explain-test.mjs` (16).
 Since page `?v=r54` an Express project also asks Editable or Full AI on the Board once its words are written (s.66.1;
 `tests/studio-express-browser.mjs` EB3).
+**The Partner view (page `?v=r57`, worker unchanged; `CREATIVE-STUDIO.md` s.71).** Option 3 of four, the owner's choice of 3 December
+2026: the Studio opens on one conversation beside one tile (`docs/studio-partner.js`, `window.STPartner`, styles
+`docs/studio-partner.css` on the `--sk-*` tokens). A front on the Express build that calls only StudioApp's own actions, handed in as
+`S`: Start ("What do we need to respond to?") makes an express project and reads it; the conversation carries the plan
+(`STFlow.ExpressPlan`), the directions, the words, Editable or Full AI, the dialogue about the piece on screen and its one next
+action; the tile shows the pieces, versions, Ask for changes and Approve version N (a person's, words then design of exactly that
+version), then Deliver. `ax_studio_ui` (`partner` default, `classic` remembered): Classic Studio / Partner view / Edit by hand switch
+between them on the same project. The fixture starts older harnesses in classic. Harness: `tests/studio-partner-browser.mjs` (6).
 
 Phase 1, the ground:
 
