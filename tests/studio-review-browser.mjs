@@ -111,7 +111,7 @@ await t('in the Studio the agency sees the link and the pinned comment, makes th
   await validate();
   studio = await browser.newPage({ viewport: { width: 1600, height: 1100 } }); await studioAskBridge(studio);
   studio.on('pageerror', e => console.log('  [pageerror studio] ' + e.message));
-  await studio.addInitScript(({ W }) => { localStorage.setItem('axiom_worker_url', W); localStorage.setItem('axiom_access_key', 'full-key'); }, { W });
+  await studio.addInitScript(({ W }) => { localStorage.setItem('axiom_worker_url', W); localStorage.setItem('axiom_access_key', 'full-key'); localStorage.setItem('ax_studio_ui', 'classic'); }, { W });
   await routeWorker(studio);
   await studio.goto('http://127.0.0.1:' + PORT + '/index.html', { waitUntil: 'domcontentloaded' });
   await studio.waitForFunction(() => typeof go === 'function' && window.AXUI && window.STRender && typeof studioInit === 'function');

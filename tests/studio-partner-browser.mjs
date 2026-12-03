@@ -28,7 +28,7 @@ const posts = (n0, path) => fx.seen.slice(n0).filter(x => x.method === 'POST' &&
 const step = async id => { let j; for (let i = 0; i < 20; i++) { j = (await api('POST', '/studio/job/step', { id })).job; if (!j || /done|failed|cancelled/.test(j.state)) return j; } return j; };
 const AXE = (() => { try { return fs.readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8'); } catch (e) { return ''; } })();
 async function axe(page, where) {
-  if (!AXE) return [];
+  if (!AXE) return ['axe-core is not installed (npm install): ' + where + ' was not checked'];
   await page.evaluate(AXE);
   const v = await page.evaluate(async () => { const r = await window.axe.run(document.querySelector('#studio-root') || document, { resultTypes: ['violations'] }); return r.violations.filter(x => x.impact === 'serious' || x.impact === 'critical').map(x => x.id + ' (' + x.nodes.length + '): ' + x.nodes.slice(0, 2).map(n => n.target.join(' ')).join(' | ')); });
   return v.map(x => where + ': ' + x);

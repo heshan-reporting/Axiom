@@ -4367,7 +4367,7 @@ Harnesses: `tests/studio-explain-test.mjs` (16; the busy case failed on r55), `s
 `studio-journey-browser` (9; journey 6 waits for the attempts the policy allows, and journeys 7 and 8 start with the providers
 answering, so one failure no longer cascades).
 
-## 71. The Partner view (page `?v=r57`, worker unchanged at p79; 3 December 2026)
+## 71. The Partner view (page `studio.js?v=r57`, `studio-partner.js` / `.css` at `?v=r58`, worker unchanged at p79; 3 December 2026)
 
 The owner asked for a smoother, faster Studio and a whole new interface, and chose option 3 of four drawn options (Command,
 Canvas, Partner, Pipeline; the canvas "Creative Studio UI options"): **Partner** - the person says what happened and what to
@@ -4403,7 +4403,9 @@ change, the Studio builds, and the tile is always in view.
   one confirmation, the directions and the words, a change sent as one revise job on that piece and version, Edit by hand,
   approval of exactly this version, a read-only key, axe on both screens). `tests/studio-partner-shots.mjs` saves the screens
   into the ignored `tests/shots/partner/`. The fixture starts every older harness in the classic workspace
-  (`ax_studio_ui: classic`), as it starts them in the detailed build.
+  (`ax_studio_ui: classic`), as it starts them in the detailed build; `studio-review-browser`, which opens its own page, seeds it
+  too. The classic header's Partner view button is hidden below 1100 px, where the header has no room (U9 in `studio-s24`, UX-7 in
+  `studio-s30`); the pieces row keeps Edit by hand outside its tab list (axe `aria-required-children`).
 - **Not done in this release, and next:** the Studio's 1.7 MB of scripts and styles still load with every AXIOM page (loading
   them only when the Studio opens is the next speed change); the classic workspace still re-reads the whole project after most
   actions. Neither was measured on the live site from here.

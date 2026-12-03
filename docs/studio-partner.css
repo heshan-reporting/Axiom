@@ -121,6 +121,7 @@
 
 #studio-root .st .stp-stage{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--sk-canvas)}
 #studio-root .st .stp-pieces{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:60px;padding:8px 20px;flex-shrink:0}
+#studio-root .st .stp-tabs{display:flex;flex-wrap:wrap;gap:6px}
 #studio-root .st .stp-piece{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border:1px solid var(--sk-line);border-radius:var(--sk-r-xl);background:var(--sk-panel);color:var(--sk-ink);font:500 12.5px/1 var(--sk-font);cursor:pointer}
 #studio-root .st .stp-piece.on{background:var(--sk-ink);color:var(--sk-bg);border-color:var(--sk-ink)}
 #studio-root .st .stp-piece-s{font-size:11.5px;opacity:.75}
@@ -148,6 +149,7 @@
 #studio-root .st .stp-who{font-size:12px;margin-right:auto}
 
 @media (max-width: 1100px){
+  #studio-root .st .st-uiswitch{display:none}   /* the classic header has no room for it at tablet width; the choice is remembered */
   #studio-root .st .stp-work{grid-template-columns:minmax(320px,380px) minmax(0,1fr)}
 }
 @media (prefers-reduced-motion: reduce){
