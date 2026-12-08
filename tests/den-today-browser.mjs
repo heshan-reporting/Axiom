@@ -4,7 +4,7 @@
  * UX-SPEC s.15.1:
  *   T1  open: a fresh store opens Today on AEP national; with National sent, AEP Victoria; ax_den_tab = options opens the workbench
  *   T2  visit-only: More tools and Alt+1 from Today are visits (a reload opens Today); a tab chosen in the workbench's row sticks
- *   T3  Your reports: seeded with the client's desks; Other reports lists every desk; choosing one adds it
+ *   T3  Your reports: seeded with the client's desks; All reports lists every desk; choosing one adds it
  *   T4  the document: header lines, heading order, ratings in words and source numbers equal the html export's
  *   T5  the fold: Copy and Mark as sent in view at 1366x650 and 1440x790 (top, middle, end); two items in view with one open;
  *       the bar at 1100x768 and 390x844; no sideways scroll at 320 px; no intro card over either button
@@ -99,10 +99,10 @@ await t('T2 visit-only: More tools and Alt+1 from Today do not move where the De
 });
 
 /* ---------------------------------------------------------------------------------------------- T3 your reports */
-await t('T3 Your reports: seeded with the client\'s desks; Other reports lists every desk; choosing one opens it and adds it', async () => {
+await t('T3 Your reports: seeded with the client\'s desks; All reports lists every desk; choosing one opens it and adds it', async () => {
   const p = await go(W, { room: 'fresh' }); await p.evaluate(() => { localStorage.removeItem('ax_den_mine'); localStorage.setItem('ax_den_desk', JSON.stringify('aep_au')); }); await reload(p); await p.waitForSelector('.dt-mine .dt-rep');
   eq(await mine(p), ['AEP national', 'AEP Victoria']); ok(/^aep_au|aep_vic$/.test(Object.keys(await p.evaluate(() => JSON.parse(localStorage.getItem('ax_den_mine')))).join('|')), 'the seeded list is kept as hers');
-  await p.click('#dt-btn-more'); await p.locator('#dt-list-more .dt-mi', { hasText: 'Other reports' }).click(); const names = await p.$$eval('#dt-list-others .dt-mi[data-desk]', els => els.map(e => e.getAttribute('data-desk')));
+  await p.click('#dt-btn-more'); await p.locator('#dt-list-more .dt-mi', { hasText: 'All reports' }).click(); const names = await p.$$eval('#dt-list-others .dt-mi[data-desk]', els => els.map(e => e.getAttribute('data-desk')));
   eq(names, (await W.F('GET', '/den/desks')).body.desks.map(d => d.id), 'every desk'); await p.click('#dt-list-others .dt-mi[data-desk="mca_au"]'); await until(p, () => /^MCA national report/.test((document.querySelector('.dt-status h1') || {}).textContent || ''), 'MCA national opened');
   await until(p, () => document.querySelectorAll('.dt-mine .dt-rep').length === 3, 'MCA national joined Your reports'); eq(await mine(p), ['AEP national', 'AEP Victoria', 'MCA national']); eq(await p.getAttribute('.dt-mine [data-desk="mca_au"]', 'aria-current'), 'page'); eq(p.errors, []); await p.context().close();
 });

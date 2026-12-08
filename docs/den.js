@@ -171,6 +171,9 @@
      window that ended with that day. The offset is read at noon of the day, so a clock change at 2 or 3 am cannot move it. */
   const sydOffset = ms => { try { const p = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'Australia/Sydney', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(ms)).forEach(x => { p[x.type] = x.value; }); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000; } catch (e) { return 10 * 3600000; } };
   const dayEnd = day => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(day || '')); if (!m) return 0; const noon = Date.UTC(+m[1], +m[2] - 1, +m[3], 12); return Date.UTC(+m[1], +m[2] - 1, +m[3], 23, 59, 59, 999) - sydOffset(noon); };
+  // p80: the hours a desk's report for one day reads, as the worker's denWindow counts them: a daily desk with "Monday's
+  // report" on reads the weekend too (48 hours more) when that day is a Monday. Worked out from the day shown, never from today's
+  const winH = (desk, day) => { const own = (desk && desk.window_h) || 24; let mon = false; try { mon = new Date(day + 'T00:00:00Z').getUTCDay() === 1; } catch (e) {} return own + (mon && desk && desk.cadence !== 'weekly' && own <= 24 && desk.options && desk.options.weekend === true ? 48 : 0); };
   const dayWords = day => { try { return fmtDay.format(new Date(day + 'T12:00:00Z')); } catch (e) { return day; } };
   const BUDGET_T = 'Writing the report, or rewriting one section, uses one AI draft, started by a person. Nothing else on this page spends.';
   const wc = t => (String(t || '').replace(/\[[A-Z]:[^\]]+\]/g, ' ').match(/\S+/g) || []).length;
@@ -502,6 +505,25 @@
     };
     return;
   }
+  /* p80 (the analyst saw an older page on 7 December 2026): a tab left open keeps the page it loaded, for days. While the Den
+     is looked at, the page's own address is read again every ten minutes and when the tab comes back into view (never from
+     the browser's cache), and the ?v= marks of the Den's files in it are compared with the ones this tab loaded; when they
+     are higher, a line offers Reload. Nothing reloads by itself: the words being typed are hers, and a draft's unsaved words
+     are kept by the page across a reload (ax_den_work_<brief>). A read that fails says nothing. */
+  const denMarks = t => { const m = {}; (String(t || '').match(/den[a-z-]*\.(?:js|css)\?v=[a-z0-9]+/g) || []).forEach(x => { const i = x.indexOf('?v='); m[x.slice(0, i)] = parseInt(x.slice(i + 3).replace(/\D/g, ''), 10) || 0; }); return m; };
+  // newer only when a file's mark is a higher number than this tab's, or the page names a Den file this tab never loaded: a copy
+  // of the page that is OLDER than the tab (a cache between here and the server a step behind) says nothing
+  const denNewer = (mine, theirs) => Object.keys(theirs).some(k => !(k in mine) || theirs[k] > mine[k]);
+  function useNewer() {
+    const [newer, setNewer] = useState(false);
+    useEffect(() => { const mine = denMarks(Array.from(document.querySelectorAll('script[src],link[href]')).map(e => e.getAttribute('src') || e.getAttribute('href') || '').join(' '));
+      if (!Object.keys(mine).length || !/^https?:$/.test(location.protocol)) return undefined; let last = 0, off = false;
+      const look = async () => { if (off || document.visibilityState !== 'visible' || Date.now() - last < 240000) return; last = Date.now();
+        try { const r = await fetch(location.pathname, { cache: 'no-store', credentials: 'omit' }); if (!r.ok) return; const theirs = denMarks(await r.text()); if (denNewer(mine, theirs) && !off) setNewer(true); } catch (e) {} };
+      const t = setInterval(look, 600000); const t0 = setTimeout(look, 20000); document.addEventListener('visibilitychange', look); window.addEventListener('focus', look);
+      return () => { off = true; clearInterval(t); clearTimeout(t0); document.removeEventListener('visibilitychange', look); window.removeEventListener('focus', look); }; }, []);
+    return newer;
+  }
   const D = {
     html, call, own, hdrs, toastMsg, fmtN, Console, tailJob, useGoto, canWriteNow, TABS, CH, SIG, ASIDE, fmtAest,
     fmtDay, aest, since, ls, say, web, q, BUSY_WAITS, get, getText, useLoad, Loading, Failed, Empty, Boundary, Panel,
@@ -546,7 +568,7 @@
     const [board, setBoard] = useState(null); const [sigs, setSigs] = useState(null); const [bst, setBst] = useState({ id: '', brief: null, texts: null }); const [secs, setSecs] = useState({}); const [fst, setFst] = useState({ k: '', m: {} });
     // the worker says what this key may do a moment after the page opens: the controls follow it
     useEffect(() => { const f = () => setRole(window.AX_ROLE); window.addEventListener('ax:role', f); return () => window.removeEventListener('ax:role', f); }, []);
-    const canWrite = canWriteNow();
+    const canWrite = canWriteNow(); const newer = useNewer();
     const choose = t => { if (!ROOM.some(x => x[0] === t)) return; visitRef.current = false; setTabRaw(t); ls.set('ax_den_tab', t); };   // the workbench's tab row, Alt keys there, and Today's report from anywhere
     const visit = t => { if (!TABS.some(x => x[0] === t)) return; visitRef.current = true; setTabRaw(t); };   // a tool opened from Today: a visit (s.3)
     const setTab = t => { if (t === 'report') return choose(t); if (roomRef.current === 'today' || visitRef.current) return visit(t); choose(t); };
@@ -659,10 +681,11 @@
     const tourOpen = window.DenTour && typeof window.DenTour.open === 'function' ? () => { visit('today'); setTimeout(() => window.DenTour.open({ via: 'guide', from: 'report' }), 80); } : null;
     const sheetTour = window.DenTour && typeof window.DenTour.open === 'function' ? (room === 'today' ? tourOpen : () => window.DenTour.open({ via: 'sheet' })) : null;
     return html`<div data-density=${desk.options.density || 'regular'} id="den-app" class=${tdy ? 'dt-on' : null}>
+      ${newer ? html`<div class="den-newer" role="status"><span><b>The Den has been updated.</b> Reload to get the new version. A report's unsaved words are kept; finish anything else you are typing first.</span><button type="button" class="den-mini primary" onClick=${() => location.reload()}>Reload</button></div>` : null}
       ${tdy ? html`<${DT.Top} desks=${desks} desk=${desk} mine=${mineList} lineOf=${lineOf} pick=${pickToday} remove=${removeMine} budget=${budget} visit=${visit} refresh=${() => setTick(t => t + 1)} actions=${tAct} setDay=${v => setDayPick(v)} today=${today} to=${to} gaps=${gaps} keys=${() => setKeys(true)} tour=${tourOpen} back=${backToAxiom} />` : html`<${TopBar}>
         <label class="den-desk"><span class="den-sr">Desk</span><select value=${desk.id} aria-label="Desk" data-tour="desk" onChange=${e => pickDesk(e.target.value)}>${desks.map(d => html`<option key=${d.id} value=${d.id}>${d.name}</option>`)}</select></label>
         <label class="den-daypick" title="The day the Board and Sections and sources read. Today unless another is picked; nothing here spends."><span class="den-sr">Day</span><input type="date" aria-label="Day" data-tour="day" value=${day} max=${today} onChange=${e => setDayPick(e.target.value)} /></label>
-        <span class="den-where"><b class="den-day">${dayWords(day)}</b><span class="den-win">${desk.name} - ${desk.cadence}, the ${past ? desk.window_h + ' hours to the end of that day' : 'last ' + desk.window_h + ' hours'}${desk.region !== 'au' ? ', ' + desk.region.toUpperCase() + ' only' : ''} - Australian Eastern time</span></span>
+        <span class="den-where"><b class="den-day">${dayWords(day)}</b><span class="den-win">${desk.name} - ${desk.cadence}, the ${past ? winH(desk, day) + ' hours to the end of that day' : 'last ' + winH(desk, day) + ' hours'}${winH(desk, day) > (desk.window_h || 24) ? ' (Monday: the weekend too)' : ''}${desk.region !== 'au' ? ', ' + desk.region.toUpperCase() + ' only' : ''} - Australian Eastern time</span></span>
         ${past ? html`<span class="den-chip warn den-otherday" title=${'The Board and Sections and sources show ' + dayWords(day) + ', not today. Press Today to come back.'}>not today</span><button class="den-mini quiet" data-tour="today" onClick=${() => setDayPick('')}>Today</button>` : null}
         <span class="den-spacer"></span>
         ${budget ? html`<span class="den-budget" data-tour="budget" data-left=${budget.left} data-cap=${budget.cap} title=${BUDGET_T}><span>AI drafts left today: <b>${budget.left} of ${budget.cap}</b></span>

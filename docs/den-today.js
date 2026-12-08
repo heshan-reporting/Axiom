@@ -86,6 +86,62 @@
       <div class="dt-sheet-b"><p class="dt-quiet">The Den checks sources, figures, quotes and alerts. It can't tell whether a claim is fair: that's your read.</p><dl>${MEANING.map(k => html`<div key=${k[0]}><dt>${k[0]}</dt><dd>${k[1]}</dd></div>`)}</dl></div></div>`;
   }
 
+  /* ---- Search (p80, the training call of 7 December 2026): what AXIOM holds for the report's client, by a word or by one of
+     the client's issues: the stories and posts collected, and passages of the client's own reports. A sheet, as What the
+     checks mean is: a non-modal dialog, its field takes the focus, Escape closes it. One read a search (GET /den/search),
+     no AI draft; an answer that arrives after a newer question was asked is dropped. ---- */
+  const PERIODS = [[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 3 months'], [180, 'Last 6 months']];
+  const fShort = new Intl.DateTimeFormat('en-AU', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' });
+  const marked = (text, words) => { text = String(text || ''); const ws = (words || []).filter(Boolean); if (!ws.length) return text;
+    const rx = new RegExp('(' + ws.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'ig');
+    return text.split(rx).map((t, i) => (i % 2 ? html`<mark key=${i}>${t}</mark>` : t)); };
+  const TWO = 'Type a word of two letters or more, or choose one of the issues.';
+  function SearchSheet({ desk, pick, setDay, today, onClose }) {
+    const ref = useRef(null); const seq = useRef(0); const [q, setQ] = useState(''); const [issue, setIssue] = useState(''); const [days, setDays] = useState(30);
+    const [st, setSt] = useState({ loading: false, err: '', data: null });
+    useEffect(() => { const f = ref.current && ref.current.querySelector('input[type="search"]'); if (f) f.focus();
+      // Escape closes a menu that is open over the sheet first (the menu's own listener takes it), then the sheet
+      const key = e => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.dt-mlist')) { e.preventDefault(); onClose(true); } }; document.addEventListener('keydown', key);
+      // the sheet goes with the top bar (a tool visited from More tools): it does not come back empty with the room
+      return () => { document.removeEventListener('keydown', key); if (store.sheet === 'search') setStore({ sheet: '' }); }; }, []);   // eslint-disable-line
+    // another client's report: what was found belongs to the last one
+    const first = useRef(true); useEffect(() => { if (first.current) { first.current = false; return; } seq.current++; setIssue(''); setSt({ loading: false, err: '', data: null }); }, [desk.ns]);
+    const issues = desk.issues || []; const lab = id => (issues.find(i => i.id === id) || {}).label || id;
+    const go = async o => { const a = Object.assign({ q, issue, days }, o || {}); const text = String(a.q || '').trim();
+      if (!text && !a.issue) { seq.current++; setSt({ loading: false, err: '', data: null }); return; }
+      // the worker searches words of two characters or more: a lone letter or a quote mark is said here, not searched
+      if (!a.issue && !text.replace(/"/g, ' ').split(/\s+/).some(w => w.length >= 2)) { seq.current++; setSt({ loading: false, err: '', data: null, hint: TWO }); DT.say(TWO); return; }
+      const n = ++seq.current; setSt(s => ({ loading: true, err: '', data: s.data }));
+      try { const d = await D.get('/den/search?' + D.q({ desk: desk.id, q: text, issue: a.issue, days: a.days }), 'found'); if (n !== seq.current) return; setSt({ loading: false, err: '', data: d });
+        const nr = (d.reports || []).length; DT.say(!d.found.length && !nr ? 'Nothing found.' : plural(d.found.length, 'story or post').replace('story or posts', 'stories and posts') + (nr ? ' and ' + plural(nr, 'past report') : '') + ' found.'); }
+      catch (e) { if (n !== seq.current) return; const m = e && e.status === 404 && e.code !== 'unknown_desk' ? 'search is not switched on yet on AXIOM\'s server' : errSay(e); setSt({ loading: false, err: m, data: null }); DT.alert('The search didn\'t finish: ' + m + '.'); } };
+    const d = st.data; const words = d && d.q ? d.q.split(' ') : []; const period = n => (PERIODS.find(p => p[0] === n) || [0, 'last ' + n + ' days'])[1].toLowerCase();
+    const openDay = r => { onClose(false); pick(r.desk); setDay(r.day < today ? r.day : ''); };
+    const asked = d ? [d.q ? 'the words "' + d.q + '"' : '', d.issue ? 'the issue ' + lab(d.issue) : ''].filter(Boolean).join(' and ') : '';
+    return html`<div class="dt-sheet dt-search" id="dt-search" role="dialog" aria-modal="false" aria-labelledby="dt-search-h" ref=${ref}>
+      <div class="dt-sheet-h"><h2 id="dt-search-h" tabindex="-1">Search ${desk.client || desk.name}</h2><button type="button" class="den-mini quiet" onClick=${() => onClose(true)}>Close</button></div>
+      <div class="dt-sheet-b">
+        <form class="dt-sform" role="search" onSubmit=${e => { e.preventDefault(); go(); }}>
+          <label class="dt-slab"><span>A subject or a concern</span><input type="search" value=${q} maxlength="120" placeholder="For example: carbon price" onInput=${e => setQ(e.target.value)} /></label>
+          <label class="dt-slab dt-sper"><span>Period</span><select value=${String(days)} onChange=${e => { const v = +e.target.value || 30; setDays(v); if (d || st.loading) go({ days: v }); }}>${PERIODS.map(p => html`<option key=${p[0]} value=${String(p[0])}>${p[1]}</option>`)}</select></label>
+          <button type="submit" class="den-mini primary" data-act="search" disabled=${st.loading}>Search</button></form>
+        ${issues.length ? html`<div class="dt-schips" role="group" aria-label="The client's issues"><span class="dt-quiet">Or one of this client's issues:</span>${issues.map(i => html`<button type="button" key=${i.id} class=${'dt-chip' + (issue === i.id ? ' on' : '')} data-issue=${i.id} aria-pressed=${issue === i.id ? 'true' : 'false'} onClick=${() => { const v = issue === i.id ? '' : i.id; setIssue(v); go({ issue: v }); }}>${i.label}</button>`)}</div>` : null}
+        ${st.err ? html`<div class="den-notice bad">The search didn't finish: ${st.err}.</div>` : null}
+        ${st.hint ? html`<p class="dt-quiet dt-shint">${st.hint}</p>` : null}
+        ${st.loading ? html`<p class="dt-quiet dt-sbusy">Searching\u2026</p>` : null}
+        ${d && !st.loading ? html`<div class="dt-sres" data-found=${d.found.length} data-reports=${d.reports.length}>
+          ${!d.found.length && !d.reports.length ? html`<p class="dt-snone">${asked ? 'Nothing held for ' + d.client + ' with ' + asked + ' in the ' + period(d.days) + '. Try fewer words or a longer period.' : TWO}</p>` : null}
+          ${d.reports.length ? html`<h3>In past reports <small>${d.reports.length}</small></h3><ul class="dt-slist dt-sreports">${d.reports.map(r => html`<li key=${r.id}><div class="dt-smeta"><b>${r.name}</b> \u00b7 ${dayLong(r.day)} \u00b7 ${r.status === 'sent' ? 'sent' : 'a draft, not sent'}</div>
+            ${r.hits.map((h, i) => html`<p key=${i} class="dt-shit"><span class="dt-ssec">${h.section}:</span> ${marked(h.text, words)}</p>`)}<button type="button" class="den-link" data-open=${r.id} onClick=${() => openDay(r)}>Open this report</button></li>`)}</ul>${d.reports_more ? html`<p class="dt-quiet dt-srmore">These are the newest ${d.reports.length} reports that carry it${d.reports_from ? '; reports before ' + dayLong(d.reports_from) + ' were not searched' : ''}. Shorten the period or add a word to narrow them.</p>` : null}` : null}
+          ${d.found.length ? html`<h3>Stories and posts <small>${d.more ? 'the newest ' + d.found.length : d.found.length}</small></h3><ul class="dt-slist dt-sfound">${d.found.map(x => html`<li key=${x.id}>
+            ${x.url ? html`<a class="dt-stitle" href=${x.url} target="_blank" rel="noopener noreferrer">${marked(x.title, words)}</a>` : html`<span class="dt-stitle">${marked(x.title, words)}</span>`}
+            <div class="dt-smeta">${[x.channel === 'news' ? x.outlet : (CH[x.channel] || x.channel) + (x.outlet ? ', ' + x.outlet : ''), fShort.format(new Date(+x.ts)), x.outlets && x.outlets.length > 1 ? 'also in ' + andList(x.outlets.slice(1)) : '', (x.issues || []).map(lab).join(', ')].filter(Boolean).join(' \u00b7 ')}</div>
+            ${x.summary ? html`<p class="dt-ssum">${marked(x.summary, words)}</p>` : x.paywalled || x.gated ? html`<p class="dt-ssum dt-quiet">Headline only: the article is behind a paywall.</p>` : null}</li>`)}</ul>
+            ${d.more ? html`<p class="dt-quiet">These are the newest ${d.found.length}. Add a word, choose an issue or shorten the period to narrow them.</p>` : null}` : null}</div>` : null}
+        <p class="dt-quiet dt-sfoot">Searches the news stories and the public social posts AXIOM has collected for ${desk.client || 'this client'}, and this client's own reports. It can't see Facebook or Instagram comments, or the full text of paywalled articles. No AI draft is used.</p>
+      </div></div>`;
+  }
+
   /* ---- the top bar (s.4.2, s.7): skip links, AXIOM, Your reports, More tools, Help ---- */
   const lineLabel = l => (l ? ', ' + l[0].charAt(0).toLowerCase() + l[0].slice(1).replace(/ \u00b7 /g, ', ') : '');
   function Top(p) {
@@ -99,8 +155,10 @@
     const run = fn => () => { setMenu(''); setSub(''); fn(); };
     const A = actions || {}; const mineIds = mine.map(d => d.id);
     const item = (label, fn, small, o) => html`<li key=${label}><button type="button" class="dt-mi" data-mi=${(o && o.id) || null} disabled=${o && o.disabled} onClick=${fn}><span>${label}</span>${small ? html`<small>${small}</small>` : null}</button></li>`;
-    const othersList = html`<div class="dt-mlist" id="dt-list-others" role="group" aria-label="Other reports"><h3>Every report, today</h3><ul>${desks.map(d => { const l = lineOf(d); const m = mineIds.indexOf(d.id) >= 0;
-        return html`<li key=${d.id} class="dt-other"><button type="button" class="dt-mi" data-desk=${d.id} aria-current=${d.id === desk.id ? 'page' : null} aria-label=${d.name + lineLabel(l) + (m ? ', in your reports' : '')} onClick=${run(() => pick(d.id))}><span>${d.name}${m ? html` <small>in your reports</small>` : null}</span>${l ? html`<small>${l[0]}</small>` : null}</button>
+    // p80: every report under its client's name, so a report of another client is plainly there to be chosen
+    const clientOf = d => d.client || d.ns || ''; const manyClients = new Set(desks.map(clientOf)).size > 1;
+    const othersList = html`<div class="dt-mlist" id="dt-list-others" role="group" aria-label="Every report"><h3>Every report, today</h3><ul>${desks.map((d, i) => { const l = lineOf(d); const m = mineIds.indexOf(d.id) >= 0; const head = manyClients && (!i || clientOf(desks[i - 1]) !== clientOf(d));
+        return html`${head ? html`<li key=${'c:' + d.id} class="dt-client">${clientOf(d)}</li>` : null}<li key=${d.id} class="dt-other"><button type="button" class="dt-mi" data-desk=${d.id} aria-current=${d.id === desk.id ? 'page' : null} aria-label=${d.name + lineLabel(l) + (m ? ', in your reports' : '')} onClick=${run(() => pick(d.id))}><span>${d.name}${m ? html` <small>in your reports</small>` : null}</span>${l ? html`<small>${l[0]}</small>` : null}</button>
           ${m && mine.length > 1 ? html`<button type="button" class="den-link dt-rm" aria-label=${'Remove from my reports: ' + d.name} onClick=${() => remove(d.id)}>Remove from my reports</button>` : null}</li>`; })}</ul><p class="dt-mfoot">Choosing one opens it here and adds it to your reports.</p></div>`;
     const jumpList = html`<div class="dt-mlist" id="dt-list-jump" role="group" aria-label="Jump to a section"><h3>Jump to a section</h3><ul>${(A.sections || []).map(s => item(s.title, run(() => A.jump && A.jump(s.id))))}</ul></div>`;
     const dayBox = html`<div class="dt-mlist" id="dt-list-day" role="group" aria-label="Open another day"><h3>Open another day</h3><label class="dt-daylab">Day<input type="date" max=${today} onChange=${e => { const v = e.target.value; if (/^\d{4}-\d\d-\d\d$/.test(v)) { setMenu(''); setSub(''); setDay(v); } }} /></label><p class="dt-mfoot">A report is written for today only; another day shows what was written then.</p></div>`;
@@ -115,7 +173,7 @@
         ${A.hasBrief ? item('Earlier versions', run(() => A.run('history'))) : null}${A.hasBrief ? item('Compare with the last sent report', run(() => A.run('compare'))) : null}
         ${item('Open another day\u2026', () => setSub('day'))}
         ${A.canReopen ? item('Change the sent report', run(() => A.run('reopen'))) : null}
-        ${item('Other reports \u203a', () => setSub('others'))}</ul>
+        ${item('All reports \u203a', () => setSub('others'))}</ul>
       ${A.hasBrief ? html`<h3>Other formats</h3><ul>${item('Copy the Slack summary', run(() => A.run('slack')))}${item('Download .md', run(() => A.run('md')), 'text')}${item('Download .html', run(() => A.run('html')), 'web page')}</ul>` : null}
       <h3>Setting up the reports</h3><ul>${item('Watch: keywords and accounts', run(() => visit('watch')), 'Alt+3')}
         <li key="col"><button type="button" class="dt-mi" onClick=${run(() => visit('collection'))}><span>Collection: what was collected, and why not${gap ? html`<span class="dt-dot" aria-hidden="true"></span><span class="den-sr"> (a platform sent nothing today)</span>` : null}</span><small>Alt+4</small></button></li>
@@ -133,12 +191,14 @@
       <span class="dt-brand">Anne's Den</span>
       <nav class="dt-mine" aria-label="Your reports"><ul>${mine.slice(0, 3).map(d => { const l = lineOf(d);
         return html`<li key=${d.id}><button type="button" class="dt-rep" data-desk=${d.id} aria-current=${d.id === desk.id ? 'page' : null} aria-label=${d.name + lineLabel(l)} onClick=${() => pick(d.id)}><b>${d.name}</b>${l ? html`<span class=${'dt-rl ' + (l[1] || '')}>${l[0]}</span>` : null}</button></li>`; })}</ul></nav>
-      <div class="dt-menu dt-mine1"><button type="button" class="dt-tbtn" id="dt-btn-others" aria-expanded=${menu === 'others' ? 'true' : 'false'} aria-controls="dt-list-others" aria-label=${desk.name + lineLabel(cur) + ': every report'} onClick=${() => toggle('others')}>${desk.name} \u25be</button>${menu === 'others' ? othersList : null}</div>
+      <div class="dt-menu dt-mine1"><button type="button" class="dt-tbtn" id="dt-btn-others" aria-expanded=${menu === 'others' ? 'true' : 'false'} aria-controls="dt-list-others" aria-label=${desk.name + lineLabel(cur) + ': every report'} onClick=${() => toggle('others')}><span class="dt-m1n">${desk.name}</span><span class="dt-m1a">All reports<span class="dt-m1c"> (${desks.length})</span></span> \u25be</button>${menu === 'others' ? othersList : null}</div>
       <span class="dt-spacer"></span>
+      <button type="button" class="dt-tbtn dt-sbtn" id="dt-btn-search" aria-expanded=${S.sheet === 'search' ? 'true' : 'false'} aria-controls="dt-search" aria-label=${'Search ' + (desk.client || desk.name)} title=${'Search what AXIOM holds for ' + (desk.client || desk.name)} onClick=${() => { setMenu(''); setSub(''); setStore({ sheet: S.sheet === 'search' ? '' : 'search' }); }}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.9-3.9" /></svg><span class="dt-xl"> Search</span></button>
       ${snap ? html`<button type="button" class="dt-tbtn dt-cov" id="dt-btn-cov" title="Figures and charts for this window: mentions, share of voice, outlets, top stories and posts. No AI, nothing spent." onClick=${e => snap(e.currentTarget)}>Coverage<span class="dt-lg"> report</span></button>` : null}
       <div class="dt-menu"><button type="button" class="dt-tbtn" id="dt-btn-more" aria-expanded=${menu === 'more' ? 'true' : 'false'} aria-controls="dt-list-more" onClick=${() => toggle('more')}>More tools \u25be</button>${menu === 'more' ? moreList : null}</div>
       <div class="dt-menu"><button type="button" class="dt-tbtn" id="dt-btn-help" aria-expanded=${menu === 'help' ? 'true' : 'false'} aria-controls="dt-list-help" aria-label="Help" onClick=${() => toggle('help')}>?<span class="dt-lg"> Help \u25be</span></button>${menu === 'help' ? helpList : null}</div>
       ${S.sheet === 'checks' ? html`<${Sheet} onClose=${b => { setStore({ sheet: '' }); if (b) focusSoon('#dt-btn-help', 0); }} />` : null}
+      ${S.sheet === 'search' ? html`<${SearchSheet} desk=${desk} pick=${pick} setDay=${setDay} today=${today} onClose=${b => { setStore({ sheet: '' }); if (b) focusSoon('#dt-btn-search', 0); }} />` : null}
     </header>`;
   }
 

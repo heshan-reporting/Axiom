@@ -448,6 +448,18 @@ verifies each, and what was asked for and not built.
     self-contained document in a sandboxed frame, every text escaped, nobody named but registered actors and MPs, no model
     call. `tests/den-snapshot-browser.mjs` (12; after review: the focus trap, keys behind the modal, Sydney buckets,
     cut lists as "150+", the worker's pick of dates).
+  - **After the training call (8 December 2026; build p80; page `den.js` r65, `den-today.js` r4, `den-today.css` r4,
+    `den-desk.js` r4, `den.css` r56; `DEN.md` s.13).** Today's bar always carries **All reports (n)**, every desk under its
+    client (a first open seeds Your reports with one client's desks, and the others were two presses away); **Search**
+    (`GET /den/search?desk=&q=&issue=&days=`, read role, no model call: the client's archive rows that carry every word,
+    copies folded, and passages of the client's own reports; never a subscriber read's text); a daily desk's Monday report
+    can cover the weekend (`options.weekend`, off unless set: `denWindow` reads 48 hours further back when the default
+    window ends on a Monday in Sydney; `win_h` on `GET /den/desks`; `denSys(desk, only, win)` tells the draft a Monday
+    window is three days, and the workbench's bar counts the shown day's window with `winH`); a tab left open is told when
+    a newer page is published (`useNewer` in `den.js`: a line with Reload when a `?v=` mark is a higher number, never a
+    reload by itself). The bar gives way under 1500 px (labels, then tabs) instead of running off the window. A guest
+    link cannot write in the Den (`axGuestGuard`): an analyst who edits needs an `AXIOM_KEYS` entry.
+    `tests/den-p80-worker.mjs` (8), `tests/den-p80-browser.mjs` (6).
 - **Release 7, public-record routes (build `2026-11-11.studio-p60`, page `den.js?v=r47`; `DEN.md` s.8 is the hand-over).**
   Keyless public routes only; no signed-in route added, no decision changed, no model call.
   - **The public reader, `pubFetch(env, url)`**: every new route fetches through it, and it is where the rules live -

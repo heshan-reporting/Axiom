@@ -20,7 +20,7 @@
 .dt-rl{font-size:var(--dn-fs-sm);color:var(--dn-ink-3)}
 .dt-rl.w{color:var(--dn-warn-ink)} .dt-rl.ok{color:var(--dn-pos-ink)} .dt-rl.bad{color:var(--dn-neg-ink)}
 .dt-rep[aria-current="page"]{background:var(--dn-s2);border-color:var(--dn-line-2);box-shadow:inset 0 -2px 0 var(--dn-accent)}
-.dt-mine1{display:none}
+.dt-mine1{display:block}   /* p80: every report is one press away on a wide bar too */
 .dt-mlist .dt-narrow{display:none}
 .dt-spacer{flex:1}
 .dt-tbtn{min-height:var(--dn-hit);padding:6px 12px;border:1px solid var(--dn-line-2);border-radius:var(--dn-r-md);background:none;color:var(--dn-ink-1);font:500 var(--dn-fs-md)/1.2 var(--dn-text);white-space:nowrap;cursor:pointer}
@@ -206,3 +206,48 @@ mark.dt-fw{padding:0 2px;border-radius:2px;background:var(--dn-warn-dim);color:v
 }
 @media (max-width:599px){ .dt-brand{display:none} .dt-lg{display:none} }
 @media (prefers-reduced-motion:reduce){ .dt-room *,.dt-top *{animation:none!important;transition:none!important;scroll-behavior:auto!important} }
+
+/* ---- p80 (the training call of 7 December 2026): All reports on the bar, and Search ---- */
+.dt-m1n{display:none}
+.dt-m1c{color:var(--dn-ink-3)}
+.dt-client{margin:10px 8px 2px;font:600 var(--dn-fs-sm)/1.3 var(--dn-text);color:var(--dn-ink-2)}
+.dt-client:first-child{margin-top:2px}
+.dt-sbtn{display:inline-flex;align-items:center;gap:6px}
+.dt-search{width:520px}
+/* a sheet lives in the top bar (z 10): while one is open the bar is lifted over the Sources drawer (z 20) and the phone's bottom bar (z 16), so the sheet is never under them; a menu (z 30) still opens over the sheet */
+.dt-top:has(.dt-sheet){z-index:25}
+.dt-shint{margin:10px 0 0}
+.dt-sform{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:12px 0 10px}
+.dt-slab{display:flex;flex-direction:column;gap:4px;flex:1 1 220px;font-size:var(--dn-fs-sm);color:var(--dn-ink-2)}
+.dt-sper{flex:0 0 150px}
+.dt-slab input,.dt-slab select{min-height:var(--dn-hit);padding:6px 10px;border:1px solid var(--dn-line-2);border-radius:var(--dn-r-md);background:var(--dn-s1);color:var(--dn-ink-0);font:inherit}
+.dt-sform .den-mini{min-height:var(--dn-hit);margin:0}
+.dt-schips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
+.dt-chip{min-height:28px;padding:3px 10px;border:1px solid var(--dn-line-2);border-radius:999px;background:none;color:var(--dn-ink-1);font:inherit;font-size:var(--dn-fs-sm);cursor:pointer}
+.dt-chip:hover{background:var(--dn-s2)}
+.dt-chip.on{background:var(--dn-accent);border-color:var(--dn-accent);color:var(--dn-accent-ink)}
+.dt-sres h3{margin:16px 0 6px;font:600 var(--dn-fs-xs)/1.3 var(--dn-text);letter-spacing:var(--dn-track-caps);text-transform:uppercase;color:var(--dn-ink-3)}
+.dt-sres h3 small{margin-left:6px;font-weight:500;letter-spacing:0;text-transform:none}
+.dt-slist{list-style:none;margin:0;padding:0}
+.dt-slist li{padding:10px 0;border-top:1px solid var(--dn-line)}
+.dt-slist li:first-child{border-top:0}
+.dt-stitle{display:block;font-weight:600;color:var(--dn-ink-0);text-decoration:none;line-height:1.35}
+a.dt-stitle:hover{text-decoration:underline}
+.dt-smeta{margin-top:2px;font-size:var(--dn-fs-sm);color:var(--dn-ink-3)}
+.dt-smeta b{color:var(--dn-ink-1)}
+.dt-ssum,.dt-shit{margin:4px 0 0;color:var(--dn-ink-2);line-height:1.45}
+.dt-ssec{color:var(--dn-ink-3)}
+.dt-search mark{background:var(--dn-mark);color:inherit;border-radius:2px;padding:0 1px}
+.dt-snone{margin:14px 0;color:var(--dn-ink-1)}
+.dt-sfoot{margin-top:18px;padding-top:10px;border-top:1px solid var(--dn-line);font-size:var(--dn-fs-sm)}
+/* the bar never runs off the window (p80 review): the labels go first, then the report tabs give way - they shrink with an
+   ellipsis, the third goes under 1400px and all but the one being read under 1200px (All reports holds every one) */
+@media (max-width:1499px){ .dt-xl,.dt-m1c{display:none}
+  .dt-mine{flex:0 1 auto;min-width:0} .dt-mine ul{min-width:0} .dt-mine li{flex:0 1 auto;min-width:72px} .dt-mine li::after{content:"";display:block;width:150px;height:0}   /* a tab is 150px wide while there is room, as before */
+  .dt-rep{min-width:0;width:100%;max-width:220px} .dt-rep b,.dt-rep .dt-rl{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} }
+@media (max-width:1399px){ .dt-mine li:nth-child(n+3):not(:has(.dt-rep[aria-current="page"])){display:none} }
+@media (max-width:1199px){ .dt-mine li:not(:has(.dt-rep[aria-current="page"])){display:none} }
+.dt-mine1{flex:0 1 auto;min-width:0} .dt-mine1 .dt-tbtn{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:699px){ .dt-top{gap:6px} .dt-top .dt-tbtn{padding:6px 10px} }
+@media (max-width:899px){ .dt-m1n{display:inline} .dt-m1a{display:none} .dt-chip{min-height:36px} }
+@media (max-width:599px){ .dt-search{width:100%} }

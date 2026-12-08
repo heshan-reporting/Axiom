@@ -56,8 +56,8 @@
   "sha": "37ba84a9f394526b"
  },
  "den.css": {
-  "v": "r55",
-  "sha": "b737430e5193ded2"
+  "v": "r56",
+  "sha": "914f9ffeb8db95f0"
  },
  "den-brief.css": {
   "v": "r2",
@@ -68,8 +68,8 @@
   "sha": "2a1eb507fe2cff99"
  },
  "den-today.css": {
-  "v": "r3",
-  "sha": "934fe5206216b97a"
+  "v": "r4",
+  "sha": "06219c95177551e1"
  },
  "den-snapshot.css": {
   "v": "r2",
@@ -128,8 +128,8 @@
   "sha": "3aeeacbf2831298e"
  },
  "den-today.js": {
-  "v": "r3",
-  "sha": "ea477982b777638b"
+  "v": "r4",
+  "sha": "734aaf78e6ba0762"
  },
  "den-snapshot.js": {
   "v": "r2",
@@ -140,12 +140,12 @@
   "sha": "00ac74a45756e0e2"
  },
  "den-desk.js": {
-  "v": "r3",
-  "sha": "0d70c8bec91ecf71"
+  "v": "r4",
+  "sha": "c7714aecf7fd8afc"
  },
  "den.js": {
-  "v": "r64",
-  "sha": "09a309981f676a29"
+  "v": "r65",
+  "sha": "f8fe8adc17bb5347"
  },
  "den-tour.js": {
   "v": "r2",

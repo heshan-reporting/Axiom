@@ -2149,3 +2149,115 @@ fully out of view on CI's text metrics). While a card shows in the column, the s
 Safari and Firefox (Chromium's print path only); a week-long desk on live data. The second read is one more board read of the
 database per open of the report, on a press, never on opening the Den.
 
+---
+
+## 13. After the training call (8 December 2026; build `2026-12-08.studio-p80`, page `den.js?v=r65`, `den-today.js?v=r4`, `den-today.css?v=r4`, `den-desk.js?v=r4`, `den.css?v=r56`)
+
+The analyst's training call of 7 December 2026 left five things. Three are built here, one was found while building, and
+two are the owner's (her key, and the conversation about Meta and paywalled news: 13.6).
+
+### 13.1 Every report on the bar
+
+**What she saw.** "When I go to the homepage and I'm going to Anne's Den, I see these two, but I don't see MCA." Today's
+bar shows Your reports, which a first open seeds with one client's desks (s.11.1); every other report was two presses
+away, under More tools. She was on the current page: the owner's browser remembered MCA, hers had never opened it.
+
+**Now.** The bar always carries **All reports (n)**: every desk, under its client's name, one press from the bar.
+Choosing one opens it and adds it to Your reports, as before. Under 900 px the same button carries the open report's
+name, as before. More tools calls the same list **All reports**.
+
+### 13.2 A newer page says so
+
+A tab left open keeps the page it loaded, for days: a browser never re-reads a single page by itself. While the Den is
+looked at, the page reads its own address again (every ten minutes, and when the tab comes back into view; never from
+the browser's cache) and compares the `?v=` marks of the Den's files with the ones the tab loaded. When one is a
+higher number, or the page names a Den file the tab never loaded, a line says **The Den has been updated** with
+**Reload**; a copy of the page older than the tab (a cache a step behind) says nothing. Nothing reloads by itself, and
+a read that fails says nothing. A report's unsaved words are kept across the reload; anything else being typed is not.
+This reaches a tab only once it has loaded r65: a tab opened before this release still needs one reload by hand.
+
+### 13.3 Monday's report covers the weekend
+
+A daily report reads the last 24 hours, so Monday's stopped at Sunday morning and Saturday was never in any report. A
+daily desk can now ask for the weekend (Options, **Monday's report**: `options.weekend`, off unless set): when its
+window ends on a Monday in Sydney it reads 48 hours further back, to where Friday's report stopped (`denWindow`,
+`DEN_WEEKEND_H`). The morning draft, the Board, the checks and a report started by hand all read that window; the
+report's header and the workbench's bar name it (the bar counts the window of the day shown: `winH` in `den.js`, the
+same rule). Only the desk's default window is widened: a report keeps the window it was written over, a window asked
+for by its hours is as asked, and a weekly desk or a desk whose own window is longer than a day is never widened.
+`GET /den/desks` gives each desk `win_h`, the hours its day reads.
+
+**What the draft is told.** `denSys(desk, only, win)` takes the window (`denWeekendWin` tells a Monday window from its
+hours and its end): the period is worded "3 days since Friday's report", one rule says the report covers the weekend
+and must never call the period "the past 24 hours", and THE WINDOW BEFORE is labelled as working days, usually busier
+than a weekend. A section written again is told the same from the brief's stored window. Every other draft's prompt
+is unchanged, word for word.
+
+**Not decided here.** The call's transcript says only "I have to change that as well now on a Monday time period";
+what was wrong was said before the recording began. The weekend is the reading built, behind a switch, off by default.
+Weekend days are still drafted for a desk that drafts each morning.
+
+### 13.4 Search
+
+**What was asked.** To look something up for a client, by a subject or a concern, "whenever a client asks".
+
+**Search** in Today's bar opens a sheet for the open report's client: words, a period (7 days to 6 months; 30 unless
+chosen) and the client's issues as buttons. `GET /den/search?desk=&q=&issue=&days=` (any valid key; no model call;
+nothing written) answers:
+
+- **Stories and posts**: archive rows that name one of the client's issues, or come from a registered account, and
+  carry every word in the headline or the text, newest first, the copies of one headline that ran within three days
+  of each other folded into the newest with the other outlets named (a weekly column stays a row a week); each with
+  its outlet, date, issue, link and a summary. Sixty at most; `more` says there are others.
+- **In past reports**: passages of the client's own reports (every desk of the client, drafts and sent) that carry
+  every word, source marks struck, each with **Open this report**. The newest 240 reports of the period are read and
+  thirty shown; `reports_more` (and `reports_from`, the oldest day read) says when there were more, and the sheet
+  says so.
+
+The search is the client's, not the desk's: a region desk finds the national rows, and the desk's mutes are not
+applied. An issue with no words lists that issue's latest. A word is forty characters at most (D1 takes a LIKE pattern
+of 50 bytes). A subscriber read's text is in its own table (s.4) and is never searched or shown: a paywalled story is
+found by its headline and public summary. The sheet says what it cannot see: Facebook and Instagram comments, and the
+full text of paywalled articles.
+
+A word is two characters at least: a lone letter is answered in words by the sheet and not searched. The sheet closes
+with the bar (a tool visited from More tools), Escape closes a menu open over it before it closes the sheet, and while
+it is open the bar is lifted over the Sources drawer and the phone's bottom bar.
+
+**Limits.** It finds words, not meanings ("tax" finds "taxation"; "levy" does not find "tax"). It reads what the Den
+collects for the client's issues, not the whole archive. A rare word over six months is the slowest question it can be
+asked: the period's rows are found by the `ts` index and then read by their text. No answer is written for her: a question answered in a
+paragraph from these rows would be one AI draft a question, and is not built.
+
+### 13.5 How it was checked
+
+`tests/den-p80-worker.mjs` (8: the Monday window and its switch, the Board and the day on a Monday, the search's words,
+bounds, reports and roles, and what the draft is told) and `tests/den-p80-browser.mjs` (6: All reports wide and narrow,
+the search sheet with an accessibility pass, a worker without the route, a newer and an older page, the Monday switch,
+and the review's cases). `den-today-browser` T3 follows the new wording. An independent review of the change found ten
+things; nine are fixed and tested here (the bar's window for another day, the draft's wording of a 72-hour window, the
+fold across a whole period, the silent cap on reports, the sheet after a tool, its layer and Escape, the bar's width
+between 900 and 1200 px, a one-letter question, an older copy of the page), and the tenth is the limit named in 13.4.
+**The bar's width:** under 1500 px the labels go and the report tabs may shrink; under 1400 px the third tab goes,
+under 1200 px all but the one being read (All reports holds every one). Not verified: the search against the live archive's size (it reads at most 400 rows of the period, by the `ts`
+index, then filters); a real Monday morning draft.
+
+### 13.6 The owner's steps
+
+```
+cd ~/Axiom && git checkout main && git pull --ff-only origin main && git merge --ff-only claude/den-anne-dec && git push origin main
+tools/deploy-worker.sh --dry-run && tools/deploy-worker.sh
+```
+
+The page goes live with the push; until the worker is deployed, Search says it is not switched on yet and the rest
+works. Then, for each daily report that should cover the weekend: Options, Monday's report, Covers the weekend too.
+
+**Her key.** Editing needs a key of her own with the full role, as an entry in `AXIOM_KEYS` (s.7.4). A guest link
+from `tools/guest-link.py` is not enough, whatever its role: a guest link changes nothing outside the Studio unless
+`AXIOM_GUEST_WRITE=any` is set, which opens every guest link's writes at once. On 8 December 2026 hers was a view-only
+guest link ending 16 December. A view-only key reads everything, Search included, and changes nothing.
+
+**Meta and paywalled news** (the conversation promised for the week of 7 December) are not changed by this release:
+Meta comments wait on Layer 1 (s.7.4), and a paywalled outlet is read only once its source is cleared and signed in to
+on the Mac (s.4).
+

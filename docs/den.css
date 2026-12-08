@@ -496,3 +496,7 @@ button.den-cite{cursor:pointer}
 
 @media (max-width:1100px){.den-grid2{grid-template-columns:1fr}.den-panes{grid-template-columns:200px minmax(0,1fr) 280px}.den-where{display:none}}
 @media (prefers-reduced-motion:reduce){#den-root *,#den-root *::before,#den-root *::after{animation:none!important;transition:none!important}}
+
+/* p80: a newer page is published than the one this tab loaded (den.js useNewer): a line with Reload, never a reload by itself */
+.den-newer{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 14px;padding:8px 16px;border-bottom:1px solid var(--dn-line-2);background:var(--dn-warn-dim);color:var(--dn-warn-ink);font-size:var(--dn-fs-md)}
+.den-newer .den-mini{margin:0}
