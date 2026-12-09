@@ -17814,7 +17814,11 @@ async function stProduction(env, p, sb, who) {
       jobs.push(...r.jobs); done.push(a.id); continue;
     }
     const L = cur.layout || {};
-    if (!Array.isArray(L.layers) || !L.layers.some(l => l && l.type === 'text')) { skip('it has no composition to brief the painting from', 'no_plan'); continue; }
+    // the painting is briefed from the version's words and the plan's concept (stFinishedPromptParts), not from where the text layers
+    // sit: a full-artwork plan that places no text elements is still a composition to paint from, as long as there are words to set
+    const placesWords = Array.isArray(L.layers) && L.layers.some(l => l && l.type === 'text');
+    const artworkWithWords = L.approach === 'artwork' && ['headline', 'support', 'cta'].some(k => String((cur.copy || {})[k] || '').trim());
+    if (!placesWords && !artworkWithWords) { skip('it has no composition to brief the painting from', 'no_plan'); continue; }
     if (a.locks.layout) { skip('its layout is locked', 'locked'); continue; }
     const layout = Object.assign({}, L, { approach: 'artwork', finished: true, templateName: String(L.templateName || L.mediumName || 'composition').replace(/, finished creative$/, '') + ', finished creative' });
     const v = await stAppendVersion(env, a, { kind: 'layout', note: 'production mode: finished creative - the image model paints the whole piece from the approved words and the mark files (no render yet)', copy: cur.copy, layout, image: null, mode: 'finished', context: Object.assign({}, cur.context || {}, { creationMode: 'finished', convertedFrom: cur.id }) }, who);

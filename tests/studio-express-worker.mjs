@@ -19,7 +19,10 @@ const w = await workerEnv({ env: { ANTHROPIC_API_KEY: 'test', GEMINI_KEY: 'g' } 
 w.answer(/api\.anthropic\.com\/v1\/messages/, async (u, init) => {
   const body = JSON.parse(init.body); const sys = String(body.system || ''); const c0 = body.messages[0].content; const user = typeof c0 === 'string' ? c0 : c0.filter(x => x.type === 'text').map(x => x.text).join('');
   anth.calls.push({ sys, user });
-  return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(answerFor(sys, user)) }], stop_reason: 'end_turn', model: body.model }), { status: 200 });
+  const ans = answerFor(sys, user);
+  // a full-artwork plan the way the model sometimes writes it: the story and the ground, no text elements (the words are painted)
+  if (anth.artworkNoText && ans && Array.isArray(ans.pieces)) ans.pieces.forEach(pc => { pc.plan = { medium: 'photo-documentary', approach: 'artwork', mark: 'campaign', story: 'A quiet regional road at dusk, the line lettered across the sky', regions: [{ id: 'bg', role: 'background', x: 0, y: 0, w: 100, h: 100, prompt: 'A quiet regional road at dusk' }], elements: [] }; });
+  return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(ans) }], stop_reason: 'end_turn', model: body.model }), { status: 200 });
 });
 const call = (m, p, b, k) => w.call(m, p, b, k || 'full-key');
 const run = async job => { let j = job; for (let i = 0; i < 6 && (j.state === 'queued' || j.state === 'running'); i++) j = (await call('POST', '/studio/job/step', { id: j.id })).body.job; return j; };
@@ -150,6 +153,19 @@ await T.t('X8 the one-confirmation step is the guided workflow\'s: a project mad
   const PD = await analysed('detailed'); const r = await call('POST', '/studio/workflow/confirm', { project: PD, step: 'plan' }); eq(r.status, 200, JSON.stringify(r.body));
   eq(r.body.brief.build, 'detailed'); eq(r.body.workflow.steps.strategy.state, 'complete');
   const bad = await call('POST', '/studio/workflow/confirm', { project: PD, step: 'everything' }); eq(bad.status, 400); eq(bad.body.error, 'bad_step');
+});
+
+await T.t('X9 Full AI paints a piece whose plan is a full artwork with no text elements: the words come from the copy and the concept from the plan (9 December 2026: it answered "0 pieces in production ... no composition to brief the painting from")', async () => {
+  anth.artworkNoText = true; let P; try { P = await written('express', { brief: { channels: ['instagram'], deliverable: 'visual', formats: { instagram: '4:5' } } }); } finally { anth.artworkNoText = false; }
+  let g = await get(P); const a = g.assets[0]; const v0 = a.versions.find(x => x.id === a.current);
+  eq(v0.mode, 'artwork'); eq((v0.layout.layers || []).filter(l => l.type === 'text').length, 0, 'the plan placed no text elements');
+  const fin = await call('POST', '/studio/production', { project: P, mode: 'finished', size: '1K' });
+  eq(fin.status, 200, JSON.stringify(fin.body)); eq(fin.body.skipped, []); eq(fin.body.done, [a.id]); eq(fin.body.jobs.length, 1, 'one painting queued');
+  g = await get(P); const a1 = g.assets[0]; const cur = a1.versions.find(x => x.id === a1.current);
+  eq(cur.mode, 'finished'); eq(cur.layout.finished, true); eq(cur.copy.headline, v0.copy.headline, 'the words are the ones written');
+  // a piece with no words at all still has nothing to paint from, and says so
+  const PE = (await call('POST', '/studio/project', { ns: 'mca', campaign: 'national', title: 'Nothing written', brief: Object.assign({}, BRIEF, { build: 'express' }) })).body.id;
+  const none = await call('POST', '/studio/production', { project: PE, mode: 'finished', size: '1K' }); eq(none.status, 409); eq(none.body.error, 'no_assets');
 });
 
 T.done();
