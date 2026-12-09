@@ -14358,7 +14358,7 @@ async function briefCron(env) {
 // ==============================================================================
 // S20: a locked layer may change only these without an explicit unlock: its name in the layers list (what the artwork shows is not touched)
 const ST_LOCK_FREE = ['name', 'renamed', 'locked'];
-const AXIOM_BUILD = '2026-12-08.studio-p80';
+const AXIOM_BUILD = '2026-12-09.studio-p81';
 // the source revision this module was uploaded from: tools/deploy-worker.sh writes the git revision here in the copy it uploads
 // (the file in the repository always says 'dev'). Reported on the key-gated status routes only.
 const AXIOM_REV = 'dev';
@@ -14422,6 +14422,8 @@ async function ensureStudio(env) {
   try { await env.MIND_DB.prepare('ALTER TABLE studio_drafts ADD COLUMN seq INTEGER').run(); } catch (e) {}
   // P52 (Phase 5): the team's own thread on an asset, pinned to the tile; and the display name on a draft, for presence
   try { await env.MIND_DB.prepare('ALTER TABLE studio_drafts ADD COLUMN name TEXT').run(); } catch (e) {}
+  // 9 December 2026: who is in the Studio now - one row a sign-in (the person id, never a display name), kept fresh by the page's heartbeat
+  try { await env.MIND_DB.prepare('CREATE TABLE IF NOT EXISTS studio_presence(pid TEXT PRIMARY KEY, name TEXT, role TEXT, guest INTEGER, ns TEXT, project TEXT, asset TEXT, stage TEXT, since INTEGER, seen INTEGER)').run(); } catch (e) {}
   try { await env.MIND_DB.prepare('CREATE TABLE IF NOT EXISTS studio_comments(id TEXT PRIMARY KEY, project TEXT, asset TEXT, version TEXT, who TEXT, pid TEXT, text TEXT, pin TEXT, mentions TEXT, resolved INTEGER, resolved_by TEXT, created INTEGER)').run(); await env.MIND_DB.prepare('CREATE INDEX IF NOT EXISTS studio_comments_asset ON studio_comments(asset, created)').run(); } catch (e) {}   // S20: the order the browser wrote drafts in
   try { await env.MIND_DB.prepare('ALTER TABLE studio_sources ADD COLUMN file TEXT').run(); } catch (e) {}   // S16: an uploaded image or PDF the analysis reads
   try { await env.MIND_DB.prepare('ALTER TABLE studio_sources ADD COLUMN extract TEXT').run(); } catch (e) {}   // Phase 2: what the extraction found and with which model
@@ -14705,6 +14707,56 @@ async function stGet(env, id, opts) {
   try { out.workflow = stWorkflow(out); } catch (e) { out.workflow = { v: stWfOn(p) ? 2 : 1, error: String((e && e.message) || e).slice(0, 160) }; }
   return out;
 }
+/** A stamp of everything a second person could change in a project: its own revision, its assets and their versions, its
+ *  events, sources and jobs. The page holds the stamp of what it loaded; a different one from the heartbeat means a colleague
+ *  changed the project, and the page reads it again. Reading, and the heartbeat itself, never move it. */
+async function stStamp(env, id) {
+  try {
+    // one statement (opening a project has a query budget: tests/studio-p50-worker.mjs Q1). The first seven parts are what a
+    // person changed (the project, its pieces, its events, its sources); the last two are its jobs, which move by themselves
+    // while a render runs - the page reads again for either, and says "updated" only for the first seven
+    const x = await env.MIND_DB.prepare('SELECT p.revision r, p.updated u, (SELECT COUNT(*) FROM studio_assets WHERE project=p.id) an, (SELECT MAX(updated) FROM studio_assets WHERE project=p.id) au, (SELECT SUM(revision) FROM studio_assets WHERE project=p.id) ar, (SELECT MAX(id) FROM studio_events WHERE project=p.id) em, (SELECT COUNT(*) FROM studio_sources WHERE project=p.id) sn, (SELECT COUNT(*) FROM studio_jobs WHERE project=p.id) jn, (SELECT MAX(updated) FROM studio_jobs WHERE project=p.id) ju FROM studio_projects p WHERE p.id=?').bind(id).first();
+    if (!x) return '';
+    return [x.r, x.u, x.an, x.au, x.ar, x.em, x.sn, x.jn, x.ju].map(v => Number(v || 0).toString(36)).join('.');
+  } catch (e) { return ''; }
+}
+/** Who is in the Studio now. The page's heartbeat (GET, while the tab is on screen) records where the person asking is - the
+ *  client, the project, the stage, the piece - and is answered with the other people seen in the last ST_HERE_WINDOW seconds.
+ *  A person is a sign-in (auth.pid), so two tabs are one person; an anonymous or open-access request is never recorded. A tester
+ *  link limited to named clients (auth.scope) is told only about people working in those clients. The answer never carries a key
+ *  or its hash: each person has an opaque id for the page to key on. With a project, it also answers that project's stamp. */
+const ST_HERE_WINDOW = 90;
+async function stHere(env, auth, q) {
+  const now = Date.now(); const pid = String(auth.pid || ''); const person = !!pid && pid !== 'public' && !auth.public;
+  let proj = null; const want = stClean(q.project, 24);
+  if (want) { try { proj = await env.MIND_DB.prepare('SELECT id, ns, title FROM studio_projects WHERE id=?').bind(want).first(); } catch (e) {} }
+  const ns = proj ? axNsBase(proj.ns) : (q.ns ? axNsBase(relNs(q.ns)) : '');
+  let asset = ''; if (proj && q.asset) { try { const ar = await env.MIND_DB.prepare('SELECT id FROM studio_assets WHERE id=? AND project=?').bind(stClean(q.asset, 24), proj.id).first(); asset = ar ? ar.id : ''; } catch (e) {} }
+  const stage = String(q.stage || '').toLowerCase().replace(/[^a-z-]/g, '').slice(0, 16);
+  const opaque = x => 'u' + stSigHash('here:' + x).replace(/[^a-z0-9]/gi, '').slice(0, 12);
+  if (person) {
+    if (q.leave === '1') await env.MIND_DB.prepare('DELETE FROM studio_presence WHERE pid=?').bind(pid).run();
+    else {
+      // "since" restarts when the person was away longer than the window, so it reads as this visit and not last week's
+      const old = await env.MIND_DB.prepare('SELECT since, seen FROM studio_presence WHERE pid=?').bind(pid).first();
+      const since = old && now - (old.seen || 0) <= ST_HERE_WINDOW * 1000 ? (old.since || now) : now;
+      await env.MIND_DB.prepare('INSERT INTO studio_presence(pid,name,role,guest,ns,project,asset,stage,since,seen) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(pid) DO UPDATE SET name=excluded.name, role=excluded.role, guest=excluded.guest, ns=excluded.ns, project=excluded.project, asset=excluded.asset, stage=excluded.stage, since=excluded.since, seen=excluded.seen')
+        .bind(pid, stStr(auth.name || 'someone', 40), auth.role === 'full' ? 'full' : 'read', auth.guest ? 1 : 0, ns, proj ? proj.id : '', asset, proj ? stage : '', since, now).run();
+    }
+  }
+  const rows = (await env.MIND_DB.prepare('SELECT * FROM studio_presence WHERE seen>? ORDER BY since, name LIMIT 60').bind(now - ST_HERE_WINDOW * 1000).all()).results || [];
+  const scope = Array.isArray(auth.scope) && auth.scope.length ? auth.scope.map(axNsBase) : null;
+  const seen = rows.filter(r => r.pid !== pid && (!scope || scope.indexOf(axNsBase(r.ns)) >= 0));
+  const titles = {}; const assets = {};
+  for (const r of seen) {
+    if (r.project && titles[r.project] === undefined) { try { const t = await env.MIND_DB.prepare('SELECT title FROM studio_projects WHERE id=?').bind(r.project).first(); titles[r.project] = t ? stStr(t.title, 120) : ''; } catch (e) { titles[r.project] = ''; } }
+    if (r.asset && assets[r.asset] === undefined) { try { const t = await env.MIND_DB.prepare('SELECT title FROM studio_assets WHERE id=?').bind(r.asset).first(); assets[r.asset] = t ? stStr(t.title, 80) : ''; } catch (e) { assets[r.asset] = ''; } }
+  }
+  const out = { ok: true, me: { id: person ? opaque(pid) : '', name: stStr(auth.name || '', 40), role: auth.role === 'full' ? 'full' : 'read', guest: !!auth.guest }, window: ST_HERE_WINDOW, at: now,
+    here: seen.map(r => ({ id: opaque(r.pid), name: r.name || 'someone', role: r.role === 'full' ? 'full' : 'read', guest: !!r.guest, ns: r.ns || '', project: r.project || '', title: r.project ? titles[r.project] || '' : '', stage: r.stage || '', asset: r.asset || '', assetTitle: r.asset ? assets[r.asset] || '' : '', since: r.since || r.seen, seen: r.seen })) };
+  if (proj) out.stamp = await stStamp(env, proj.id);
+  return out;
+}
 async function stList(env, f) {
   f = f || {};
   const ns = relNs(f.ns);
@@ -14906,6 +14958,8 @@ async function stJobCreate(env, body, who) {
   { const lim = jsonLimitProblem(input0, ST_INPUT_MAX, ST_FIELD_MAX, 'input'); if (lim) return { error: 'input_too_large', status: 413, detail: 'Nothing was queued: ' + lim + '. Shorten it, or put long material in a source.' }; }
   if (stage === 'extract') { const src = input0.source ? await env.MIND_DB.prepare('SELECT id FROM studio_sources WHERE id=? AND project=?').bind(stClean(input0.source, 24), p.id).first() : null; if (!src) return { error: 'source_required', status: 400, detail: 'extract needs input.source, a source of this project.' }; }
   if ((stage === 'concepts' || stage === 'inspect' || stage === 'suggest') && !asset) return { error: 'asset_required', status: 400, detail: stage + ' needs the asset it is about.' };
+  // a finished creative whose painting has not landed has nothing to read: a review of it is not queued only to fail (9 December 2026)
+  if (stage === 'inspect' && !input0.version) { const cv = await stCurrent(env, asset); if (cv && cv.mode === 'finished' && !(cv.image && cv.image.key)) return { error: 'not_painted', status: 409, detail: 'This creative has not been painted yet: there is nothing to review until the painting lands.' }; }
   if (stage === 'refanalyse') { const rf = input0.reference ? await env.MIND_DB.prepare('SELECT id FROM studio_references WHERE id=? AND project=?').bind(stClean(input0.reference, 24), p.id).first() : null; if (!rf) return { error: 'reference_required', status: 400, detail: 'refanalyse needs input.reference, a reference of this project.' }; }
   if (stage === 'copy' && !(Array.isArray(input0.channels) && input0.channels.some(c => ST_CHANNELS[String(c).toLowerCase()]))) return { error: 'channels_required', status: 400, detail: 'copy needs input.channels from ' + Object.keys(ST_CHANNELS).join(', ') + '.' };
   // S17: a guided project's steps cannot be skipped by any client: directions need the confirmed strategy, the copy a chosen direction
@@ -17262,7 +17316,7 @@ function stWorkflow(p) {
   const approved = assets.filter(a => a.approvals && a.approvals.copy && (a.approvals.design || (stWfVer(a) || {}).mode === 'copy'));
   const exported = (p.thread || []).some(e => e.kind === 'export');
   const onlyFinished = visual.length && visual.every(a => (stWfVer(a) || {}).mode === 'finished');
-  if (on && !reviewReady.length) steps.review = lock(!assets.length ? 'Complete a creative in Design to continue.' : onlyFinished ? 'Have the Creative Director read the painted words and the mark back (Review in Design) for at least one finished creative, with its copy marked ready, to continue.' : visual.length ? (express ? 'Get at least one creative passing its checks on the canvas to continue.' : 'Validate at least one creative in Design, with its copy marked ready, to continue.') : 'Mark at least one piece of copy ready to continue.');
+  if (on && !reviewReady.length) steps.review = lock(!assets.length ? 'Complete a creative in Design to continue.' : onlyFinished ? (express ? 'Have the painted words and the mark read back for at least one finished creative to continue: open it in Make and press Review (it runs by itself once the painting lands).' : 'Have the Creative Director read the painted words and the mark back (Review in Design) for at least one finished creative, with its copy marked ready, to continue.') : visual.length ? (express ? 'Get at least one creative passing its checks on the canvas to continue.' : 'Validate at least one creative in Design, with its copy marked ready, to continue.') : 'Mark at least one piece of copy ready to continue.');
   else if (!assets.length) steps.review = S('not_started', { note: 'nothing made yet' });
   else if (approved.length === assets.length) steps.review = S('complete', { note: exported ? 'approved and exported' : 'every piece approved; export when ready', exported });
   else steps.review = S(approved.length ? 'in_progress' : 'not_started', { note: approved.length + ' of ' + assets.length + ' approved', exported });
@@ -17784,6 +17838,25 @@ function stGuidesClean(g) { return (Array.isArray(g) ? g : []).filter(x => x && 
  *  the whole piece from the approved words and the mark files, so a finished version is appended from the composition's plan and
  *  its one painting queued. Each asset is judged on its own: one that cannot go is named with the reason and the rest go. In a
  *  guided project a piece goes only once its copy is marked ready for design (no render is spent on words that will change). */
+/** A hybrid-artwork plan that has not been painted, laid out as an editable composition on the same asset: the plan's own elements
+ *  with its approach set to editable, or the house composition when the plan placed no words (as stDerive does for a new asset). */
+async function stEditableFromArtwork(env, p, a, cur, who) {
+  const ctx = await stContext(env, p, { channels: [a.channel] }); const kit = ctx.kit;
+  const planIn = cur.context && cur.context.planIn && typeof cur.context.planIn === 'object' ? JSON.parse(JSON.stringify(cur.context.planIn)) : null;
+  let layout = null, how = 'house';
+  if (planIn && (Array.isArray(planIn.elements) || Array.isArray(planIn.regions))) {
+    planIn.approach = 'editable'; delete planIn.frames;
+    (Array.isArray(planIn.regions) ? planIn.regions : []).forEach(rg => { if (rg && /keep the current/i.test(String(rg.prompt || ''))) rg.prompt = (cur.context || {}).visual || String(planIn.story || ''); });
+    const L = stPlanNormalise(planIn, a.format, { kit, ns: p.ns, campaign: p.campaign, copy: cur.copy });
+    if (L.layers.some(l => l.type === 'text')) { layout = L; how = 'plan'; }
+  }
+  const template = stTemplateFor(kit, p.campaign, '');
+  if (!layout) layout = stLayout(kit, p.ns, a.format, template, cur.copy, { campaign: p.campaign });
+  const v = await stAppendVersion(env, a, { kind: 'layout', note: 'production mode: editable - laid out as live layers from ' + (how === 'plan' ? 'the plan (it had asked for the words to be painted)' : 'the house composition (the plan placed no words)') + '; no render yet', copy: cur.copy, layout, image: null, mode: 'composition',
+    context: Object.assign({}, cur.context || {}, { creationMode: 'editable', planIn: how === 'plan' ? planIn : undefined, how, approach: 'editable', medium: how === 'plan' ? layout.medium : undefined, template: how === 'plan' ? 'plan' : template, bespoke: how === 'plan', convertedFrom: cur.id }) }, who);
+  await stVersionChecks(env, p, a, v);
+  return v;
+}
 async function stProduction(env, p, sb, who) {
   const mode = sb.mode === 'finished' ? 'finished' : sb.mode === 'editable' ? 'editable' : '';
   if (!mode) return { error: 'bad_mode', status: 400, detail: 'mode is editable or finished' };
@@ -17809,7 +17882,8 @@ async function stProduction(env, p, sb, who) {
     if (guided && !stWfExpress(p)) { const st0 = await stStanding(env, a); if (!st0.copy) { skip('its copy is not marked ready for design yet', 'copy_not_ready'); continue; } }
     if (mode === 'editable' || cur.mode === 'finished') {
       if (mode === 'editable' && cur.mode === 'finished') { skip('it is already a finished creative: derive an editable copy of it instead', 'is_finished'); continue; }
-      const r = await stImageryQueue(env, p, a, { size }, who);
+      // Editable promises live words: stImageryQueue lays an unpainted full-artwork plan out as an editable composition first
+      const r = await stImageryQueue(env, p, a, { size, editable: mode === 'editable' }, who);
       if (r.error) { skip(r.detail || r.error, r.error); continue; }
       jobs.push(...r.jobs); done.push(a.id); continue;
     }
@@ -18400,7 +18474,8 @@ async function ensureReview(env) {
 }
 function stShareView(r) { return { id: r.id, project: r.project, label: r.label || '', assets: pjs(r.assets, []), allowApprove: !!r.allow_approve, expires: r.expires || 0, revoked: !!r.revoked, revokedBy: r.revoked_by || '', revokedAt: r.revoked_at || 0, createdBy: r.created_by || '', created: r.created, lastSeen: r.last_seen || 0, views: r.views || 0, state: r.revoked ? 'revoked' : r.expires && r.expires < Date.now() ? 'expired' : 'active' }; }
 function stReviewRow(r) { return { id: r.id, share: r.share, asset: r.asset, version: r.version, kind: r.kind, text: r.text || '', pin: r.x != null && r.y != null ? { x: r.x, y: r.y } : null, author: r.author || '', status: r.status, resolvedVersion: r.resolved_version || '', resolvedBy: r.resolved_by || '', resolvedNote: r.resolved_note || '', created: r.created, updated: r.updated }; }
-/** Can this asset go in front of a client? A copy-only asset when it has copy; a composition only with a passing validation and its export. */
+/** Can this asset go in front of a client? A copy-only asset when it has copy; a composition only with a passing validation and its export;
+ *  a finished creative only as its painted bitmap, once its words and mark were read back. */
 async function stReviewable(env, p, a) {
   const v = await stCurrent(env, a); if (!v) return { ok: false, why: 'no version yet' };
   if (v.mode === 'copy') return { ok: true, v, kind: 'copy' };
@@ -18410,6 +18485,15 @@ async function stReviewable(env, p, a) {
     return { ok: false, v, why: 'its image is not a file this project owns' };
   }
   const rd = await stReadiness(env, p, a, v);
+  // a finished creative has no layers to measure, so there is no validation for it to pass: the client sees the painted bitmap itself,
+  // on the rule delivery uses (readiness.production: the bitmap is on file and the inspection read every painted word and the mark back)
+  if (v.mode === 'finished') {
+    const k = String((v.image && v.image.key) || '');
+    if (!k) return { ok: false, v, why: 'its painting has not been generated yet' };
+    if (!rd.production) return { ok: false, v, why: 'its painted words and mark have not been read back as approved (' + ((rd.baked && rd.baked.why) || 'no inspection yet') + '): a client only sees a finished creative whose words and mark were confirmed' };
+    if (k.indexOf('studio/' + p.id + '/') !== 0) return { ok: false, v, why: 'its image is not a file this project owns' };
+    return { ok: true, v, kind: 'finished', key: k, rd };
+  }
   if (rd.technical !== 'passed' || !rd.validation || !rd.validation.exportKey) return { ok: false, v, why: 'the current version is ' + (rd.technical === 'failed' ? 'failing its technical validation' : 'not validated') + ': a client only sees a composition that passed, exactly as it will be delivered' };
   return { ok: true, v, kind: 'composition', key: rd.validation.exportKey, rd };
 }
@@ -20546,7 +20630,16 @@ async function stPlanRenders(env, p, a, v, layout, planIn, opts) {
  *  for a version that already has its imagery (unless again:true), while a render for the asset is in flight, and for a version
  *  that keeps no imagery by choice. Idempotent per version and attempt, so a second press returns the same jobs. */
 async function stImageryQueue(env, p, a, body, who) {
-  const v = await stCurrent(env, a); if (!v) return { error: 'no_version', status: 404 };
+  let v = await stCurrent(env, a); if (!v) return { error: 'no_version', status: 404 };
+  // Editable promises live words. A guided project offers Editable or Full AI and nothing between, so a piece whose plan came back
+  // as a full artwork (the words painted) and that has no painting yet is laid out again as an editable composition before its
+  // image is asked for: the image is never asked to carry the words (9 December 2026). A painted hybrid is left as it is.
+  if (v.mode === 'artwork' && !(v.layout || {}).finished && !(v.image && v.image.key) && (body.editable || stWfOn(p))) {
+    const live0 = await env.MIND_DB.prepare("SELECT id FROM studio_jobs WHERE asset=? AND stage='render' AND state IN ('queued','running') LIMIT 1").bind(a.id).first();
+    if (live0) return { error: 'render_in_flight', status: 409, detail: 'An image for this asset is already queued or being made (job ' + live0.id + ').' };
+    try { await stEditableFromArtwork(env, p, a, v, who); a = stAssetRow(await env.MIND_DB.prepare('SELECT * FROM studio_assets WHERE id=?').bind(a.id).first()); v = await stCurrent(env, a); }
+    catch (e) { return { error: 'relayout_failed', status: 409, detail: 'This piece could not be laid out as an editable composition: ' + String((e && e.message) || e).slice(0, 160) }; }
+  }
   const L = v.layout || {}; const finished = v.mode === 'finished' || !!L.finished;
   if (v.mode === 'copy' || !(L.layers || L.regions || finished)) return { error: 'copy_only', status: 409, detail: 'A copy-only asset has no imagery to make.' };
   if (!env.GEMINI_KEY) return { error: 'gemini_not_configured', status: 409, detail: 'Image generation is not configured on the worker (GEMINI_KEY).' };
@@ -20682,7 +20775,12 @@ async function stFinishedRegenerate(env, p, a, body, who) {
   const size = ['1K', '2K', '4K'].indexOf(body.size) >= 0 ? body.size : (cur.image && cur.image.size) || env.IMAGE_SIZE || '2K';
   // words changed: a fresh painting from the brief; direction only: an edit that continues the conversation the bitmap came from
   const edit = !changed.length && !!instruction && !!(cur.image && cur.image.key);
-  const jobs = await stPlanRenders(env, p, a, Object.assign({}, cur, { copy }), Object.assign({}, cur.layout, { finished: true }), null, { pid: body.__pid, ctx, who, idem: 'regen:' + a.id + ':' + cur.id + ':' + stSigHash(JSON.stringify([copy, instruction, size])), note: 'regenerated' + (changed.length ? ' with new ' + changed.join(', ') : '') + (instruction ? ': ' + instruction.slice(0, 60) : ''), size, marks: mf.marks, copy: changed.length ? want : undefined, instruction: instruction || undefined, edit });
+  // two people on one piece (9 December 2026): the same press again is the same job (the key below), but while a painting of this
+  // piece is being made a different regeneration is refused - nothing queued, nothing spent - instead of painting it twice
+  const regenKey = 'regen:' + a.id + ':' + cur.id + ':' + stSigHash(JSON.stringify([copy, instruction, size]));
+  { const liveR = await env.MIND_DB.prepare("SELECT id, idem FROM studio_jobs WHERE asset=? AND stage='render' AND state IN ('queued','running') LIMIT 1").bind(a.id).first();
+    if (liveR && String(liveR.idem || '').indexOf(regenKey) < 0) return { error: 'render_in_flight', status: 409, detail: 'This creative is already being painted (job ' + liveR.id + '): wait for it to land, or cancel it in Jobs, then regenerate. Nothing was queued.' }; }
+  const jobs = await stPlanRenders(env, p, a, Object.assign({}, cur, { copy }), Object.assign({}, cur.layout, { finished: true }), null, { pid: body.__pid, ctx, who, idem: regenKey, note: 'regenerated' + (changed.length ? ' with new ' + changed.join(', ') : '') + (instruction ? ': ' + instruction.slice(0, 60) : ''), size, marks: mf.marks, copy: changed.length ? want : undefined, instruction: instruction || undefined, edit });
   await stEvent(env, p.id, 'regenerate', { asset: a.id, version: cur.id, job: jobs[0] || null, jobs, changed, instruction: instruction || undefined, edit, text: 'Regenerating ' + a.title + ' as a finished creative' + (changed.length ? ' with new ' + changed.join(', ') : '') + (instruction ? ' - "' + instruction.slice(0, 120) + '"' : '') + '. One image generation at ' + size + '; the words' + (mf.marks.length ? ', the ' + mf.marks.map(m => m.role).join(' and ') : '') + ' and the URL are painted again as one bitmap. The current version stays until the new one lands' + (edit ? '; the image model continues from the current bitmap' : '') + '.' }, who);
   return { ok: true, job: jobs[0] || null, jobs, changed, edit, size };
 }
@@ -22734,7 +22832,7 @@ const AXIOM_WORKER = {
     // S29 (FS1): who this key is, for the page to show only what the key may do (window.AX_ROLE); nothing else is said
     // S30 (SEC-02): the Studio and brand routes carry who is asking, so a model call they make outside a job meets that person's cap
     if (auth.pid && /^\/(studio|brand)\//.test(path)) env = Object.create(env, { __pid: { value: auth.pid } });
-    if (path === '/auth/me' && req.method === 'GET') return jsonResp(Object.assign({ ok: true, role: auth.role === 'full' ? 'full' : 'read', guest: !!auth.guest, open: !!auth.public }, auth.scope ? { scope: auth.scope } : {}));
+    if (path === '/auth/me' && req.method === 'GET') return jsonResp(Object.assign({ ok: true, role: auth.role === 'full' ? 'full' : 'read', name: auth.public ? '' : String(auth.name || '').slice(0, 40), guest: !!auth.guest, open: !!auth.public }, auth.scope ? { scope: auth.scope } : {}));
 
     if (path === '/studio/versions' && req.method === 'GET') {
       if (!env.MIND_DB) return jsonResp({ error: 'mind_unbound' }, 501);
@@ -24020,7 +24118,7 @@ const AXIOM_WORKER = {
         const qf = k => reqUrl.searchParams.get(k) || '';
         const conflict = (row, want) => jsonResp({ ok: false, error: 'conflict', detail: 'This ' + (row.asset ? 'asset' : 'project') + ' changed since you read it (revision ' + row.revision + ', you sent ' + want + '). Reload and apply your change again; nothing was written.', revision: row.revision }, 409);
         if (req.method === 'GET') {
-          if (path === '/studio/status') return jsonResp(Object.assign(await stStatus(env), { role: auth.role, guest: !!auth.guest, scope: auth.scope || undefined, you: auth.pid ? await stPersonUsage(env, auth.pid).catch(() => null) : null }));   // S29 (FS1): the page learns its role from the worker
+          if (path === '/studio/status') return jsonResp(Object.assign(await stStatus(env), { role: auth.role, name: auth.public ? '' : stStr(auth.name || '', 40), guest: !!auth.guest, scope: auth.scope || undefined, you: auth.pid ? await stPersonUsage(env, auth.pid).catch(() => null) : null }));   // S29 (FS1): the page learns its role from the worker
           if (path === '/studio/list') return jsonResp(await stList(env, { ns: qf('ns'), status: qf('status'), q: qf('q'), archived: qf('archived') === '1', limit: qf('limit'), tests: qf('tests') }));
           if (path === '/studio/get') {
             const id = String(qf('id')).slice(0, 48);
@@ -24028,8 +24126,10 @@ const AXIOM_WORKER = {
             if (p) { delete p._versions; delete p._sid; }
             // p44: a guest link reads a live client's project as read-only (axGuestGuard refuses its writes there)
             if (p && auth.guest && !p.readOnly && !stIsTest(env, p) && String(env.STUDIO_GUEST_LIVE || '') !== '1') { p.readOnly = true; p.readOnlyWhy = 'guest_live'; }
+            if (p && !/^(rp|cs|ks):/.test(id)) p.stamp = await stStamp(env, p.id);   // what the heartbeat (/studio/here) is compared with
             return p ? jsonResp(Object.assign({ ok: true }, p)) : jsonResp({ error: 'unknown_project' }, 404);
           }
+          if (path === '/studio/here') return jsonResp(await stHere(env, auth, { ns: qf('ns'), project: qf('project'), asset: qf('asset'), stage: qf('stage'), leave: qf('leave') }));
           if (path === '/studio/inventory') return jsonResp(await stInventory(env));
           if (path === '/studio/context') { const p = await stProject(env, qf('project')); if (!p) return jsonResp({ error: 'unknown_project' }, 404); return jsonResp(await stContextView(env, p)); }
           if (path === '/studio/feedback') { await env.MIND_DB.prepare('CREATE TABLE IF NOT EXISTS studio_feedback(id TEXT PRIMARY KEY, project TEXT, who TEXT, data TEXT, created INTEGER)').run(); const fr = (await env.MIND_DB.prepare('SELECT * FROM studio_feedback ORDER BY created DESC LIMIT 100').all()).results || []; return jsonResp({ ok: true, reports: fr.map(r => Object.assign({ id: r.id, project: r.project, who: r.who, created: r.created }, pjs(r.data, {}))) }); }
@@ -24608,6 +24708,11 @@ const AXIOM_WORKER = {
           if (part === 'design' && decision === 'approve') {
             const rd = await stReadiness(env, pair.project, pair.asset, cur);
             if (rd.technical !== 'passed' && rd.technical !== 'not_applicable') return jsonResp({ error: rd.technical === 'failed' ? 'validation_failed' : rd.technical === 'stale' ? 'validation_stale' : 'not_validated', detail: rd.reasons.join(' ') + ' Design approval waits for a passing technical validation of exactly this composition.', readiness: rd }, 409);
+            // a finished creative is one painting. Until it has landed there is nothing to approve; and once it has, delivery, client
+            // review and Ship all wait for the reading of its words and mark (readiness.production), so "approve anyway" would record
+            // an approval that leads nowhere: the answer names the ways on instead (9 December 2026)
+            if (cur.mode === 'finished' && !(cur.image && cur.image.key)) return jsonResp({ error: 'not_painted', detail: 'This creative has not been painted yet: its design is approved once the painting has landed and its words and mark are read back. Nothing was recorded.', readiness: rd }, 409);
+            if (cur.mode === 'finished' && rd.baked && !rd.baked.verified && sb.acknowledgeInspection) return jsonResp({ error: 'finished_unverified', detail: 'A finished creative goes out only once its painted words and mark are read back as approved, and ' + rd.baked.why + '. Press Review to read it again (1 model call), Regenerate it, or Switch to Editable so the words are live type and the mark is placed from its file. Nothing was recorded.', readiness: rd }, 409);
             if (rd.baked && !rd.baked.verified && !sb.acknowledgeInspection) return jsonResp({ error: 'baked_text_unverified', detail: 'The words are painted into this artwork and ' + rd.baked.why + '. Look at the tile, then approve with acknowledgeInspection if every word is right.', readiness: rd }, 409);
             if (rd.inspection.state === 'inconsistent' && !sb.acknowledgeInspection) return jsonResp({ error: 'inspection_inconsistent', detail: 'The art director answered ship while naming unresolved problems. Review the inspection, then approve with acknowledgeInspection if you accept it.', readiness: rd }, 409);
             if (rd.browserOnly && rd.browserOnly.length && decision === 'approve') ackNote += ' (the ' + rd.browserOnly.map(m => m.role).join(' and ') + ' checked in the browser only: the worker could not read ' + (rd.browserOnly.length === 1 ? 'it' : 'them') + ')';
@@ -24846,6 +24951,19 @@ const AXIOM_WORKER = {
           return jsonResp(Object.assign({ ok: true, existing: r.existing }, await stGet(env, r.id, { light: true })));
         }
         if (path === '/studio/job') {
+          // the canvas asks for "the imagery" of a piece as a bare render. On an unpainted full-artwork plan of a guided project that
+          // would paint the background brief alone and mark the words as painted in: it is answered as stImageryQueue answers, which
+          // lays the piece out as live layers first (9 December 2026)
+          if (sb.stage === 'render' && sb.asset && sb.input && typeof sb.input === 'object' && sb.input.approach === 'artwork' && !sb.input.edit && !sb.input.finished) {
+            const pair = await stAsset(env, stClean(sb.asset, 24));
+            const cv = pair ? await stCurrent(env, pair.asset) : null;
+            if (pair && cv && sb.project && pair.project.id === stClean(sb.project, 24) && stWfOn(pair.project) && cv.mode === 'artwork' && !(cv.layout || {}).finished && !(cv.image && cv.image.key)) {
+              const q = await stImageryQueue(env, pair.project, pair.asset, { size: sb.input.size, __pid: auth.pid || '' }, who);
+              if (q.error) return jsonResp({ ok: false, error: q.error, detail: q.detail || '' }, q.status || 400);
+              const j0 = q.jobs && q.jobs.length ? await stJob(env, q.jobs[0]) : null;
+              return jsonResp({ ok: true, job: j0 ? await stJobView(env, j0) : null, jobs: q.jobs || [], relaid: true });
+            }
+          }
           const r = await stJobCreate(env, Object.assign({}, sb, { pid: auth.pid || '' }), who);
           if (r.error) return jsonResp({ ok: false, error: r.error, detail: r.detail || '', step: r.step, need: r.need }, r.status || 400);
           return jsonResp({ ok: true, existing: r.existing, job: r.job });

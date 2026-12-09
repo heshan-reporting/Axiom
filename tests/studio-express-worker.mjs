@@ -22,7 +22,15 @@ w.answer(/api\.anthropic\.com\/v1\/messages/, async (u, init) => {
   const ans = answerFor(sys, user);
   // a full-artwork plan the way the model sometimes writes it: the story and the ground, no text elements (the words are painted)
   if (anth.artworkNoText && ans && Array.isArray(ans.pieces)) ans.pieces.forEach(pc => { pc.plan = { medium: 'photo-documentary', approach: 'artwork', mark: 'campaign', story: 'A quiet regional road at dusk, the line lettered across the sky', regions: [{ id: 'bg', role: 'background', x: 0, y: 0, w: 100, h: 100, prompt: 'A quiet regional road at dusk' }], elements: [] }; });
+  // and the other way it writes one: a full artwork that does say where the words sit
+  if (anth.artworkText && ans && Array.isArray(ans.pieces)) ans.pieces.forEach(pc => { pc.plan = { medium: 'photo-documentary', approach: 'artwork', mark: 'campaign', story: 'A quiet regional road at dusk', regions: [{ id: 'bg', role: 'background', x: 0, y: 0, w: 100, h: 100, prompt: 'A quiet regional road at dusk' }], elements: [{ id: 'hl', type: 'text', role: 'headline', x: 8, y: 58, w: 70, h: 16, size: 5.2, color: '#FFFFFF' }, { id: 'sp', type: 'text', role: 'support', x: 8, y: 76, w: 70, h: 8, size: 2.6, color: '#FFFFFF' }, { id: 'cta', type: 'text', role: 'cta', x: 8, y: 86, w: 40, h: 5, size: 2.4, color: '#FFFFFF' }] }; });
   return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(ans) }], stop_reason: 'end_turn', model: body.model }), { status: 200 });
+});
+const gem = { calls: [] };
+w.answer(/generativelanguage/, async (u, init) => {
+  if (/\/models\?/.test(u)) return new Response(JSON.stringify({ models: [{ name: 'models/gemini-3-pro-image' }] }), { status: 200 });
+  gem.calls.push(JSON.parse(init.body));
+  return new Response(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ inlineData: { mimeType: 'image/png', data: PNG } }] } }] }), { status: 200 });
 });
 const call = (m, p, b, k) => w.call(m, p, b, k || 'full-key');
 const run = async job => { let j = job; for (let i = 0; i < 6 && (j.state === 'queued' || j.state === 'running'); i++) j = (await call('POST', '/studio/job/step', { id: j.id })).body.job; return j; };
@@ -163,9 +171,51 @@ await T.t('X9 Full AI paints a piece whose plan is a full artwork with no text e
   eq(fin.status, 200, JSON.stringify(fin.body)); eq(fin.body.skipped, []); eq(fin.body.done, [a.id]); eq(fin.body.jobs.length, 1, 'one painting queued');
   g = await get(P); const a1 = g.assets[0]; const cur = a1.versions.find(x => x.id === a1.current);
   eq(cur.mode, 'finished'); eq(cur.layout.finished, true); eq(cur.copy.headline, v0.copy.headline, 'the words are the ones written');
+  // the reason Ship is locked speaks this build's language: Make, not the Detailed build's Design stage, and no copy approval
+  // (an Express piece's words are approved in Ship itself)
+  { const need = g.workflow.steps.review.need || ''; ok(/in Make/.test(need) && /read/.test(need), need); ok(!/in Design|copy marked ready/.test(need), 'no Detailed-build stage or step is named: ' + need); }
+  // queued and not painted yet: it cannot go in front of a client, and the refusal says the painting is what is missing
+  const early = await call('POST', '/studio/share', { project: P, assets: [a.id], label: 'Too early' }); eq(early.status, 409, JSON.stringify(early.body)); ok(/painting has not been generated yet/.test(early.body.detail), early.body.detail);
   // a piece with no words at all still has nothing to paint from, and says so
   const PE = (await call('POST', '/studio/project', { ns: 'mca', campaign: 'national', title: 'Nothing written', brief: Object.assign({}, BRIEF, { build: 'express' }) })).body.id;
   const none = await call('POST', '/studio/production', { project: PE, mode: 'finished', size: '1K' }); eq(none.status, 409); eq(none.body.error, 'no_assets');
+});
+await T.t('X10 Editable means live words whatever the plan said: a piece whose plan came back as a full artwork is laid out again as an editable composition before its image is asked for, and the image is never asked to carry the words (9 December 2026)', async () => {
+  for (const kind of ['artworkNoText', 'artworkText']) {
+    anth[kind] = true; let P; try { P = await written('express', { brief: { channels: ['instagram'], deliverable: 'visual', formats: { instagram: '4:5' } } }); } finally { anth[kind] = false; }
+    let g = await get(P); const a = g.assets[0]; const v0 = a.versions.find(x => x.id === a.current); eq(v0.mode, 'artwork', kind + ': the copy step filed the plan as it came');
+    const pr = await call('POST', '/studio/production', { project: P, mode: 'editable', size: '1K' });
+    eq(pr.status, 200, JSON.stringify(pr.body)); eq(pr.body.skipped, [], kind); eq(pr.body.done, [a.id]); ok(pr.body.jobs.length >= 1, kind + ': the imagery is queued');
+    g = await get(P); const a1 = g.assets[0]; const v1 = a1.versions.find(x => x.id === a1.current);
+    eq(v1.mode, 'composition', kind + ': an editable composition, not a hybrid with the words painted in'); ok(v1.layout.approach !== 'artwork' && !v1.layout.finished, kind + ': ' + v1.layout.approach);
+    const roles = v => v.layout.layers.filter(l => l.type === 'text' && !l.hidden).map(l => l.role);
+    ok(roles(v1).indexOf('headline') >= 0, kind + ': the headline is a live layer: ' + roles(v1).join(',')); eq(v1.copy.headline, v0.copy.headline, 'the words are the ones written');
+    ok(v1.layout.layers.some(l => l.type === 'img' && (l.role === 'logo' || l.role === 'wordmark')), kind + ': the mark is placed from its file');
+    eq(v1.context.creationMode, 'editable'); eq(v1.context.convertedFrom, v0.id, 'the version says where it came from');
+    const jobs = pr.body.jobs.map(id => g.jobs.find(j => j.id === id)); ok(jobs.every(j => j && j.stage === 'render' && j.input.approach !== 'artwork' && !j.input.finished && !(j.input.baked || []).length), kind + ': no render is asked to paint words: ' + JSON.stringify(jobs.map(j => [j.input.approach, j.input.baked])));
+    for (const j of jobs) { const d = await run(j); eq(d.state, 'done', d.error); }
+    g = await get(P); const a2 = g.assets[0]; const v2 = a2.versions.find(x => x.id === a2.current);
+    eq(v2.mode, 'composition', kind + ': still editable once the image landed'); ok(roles(v2).indexOf('headline') >= 0, kind + ': the words are still live layers: ' + roles(v2).join(',')); ok(!(v2.layout.baked || []).length, 'nothing is recorded as painted in');
+    ok((v2.image && v2.image.key) || v2.layout.layers.some(l => l.type === 'img' && l.region && l.src), kind + ': the image landed');
+  }
+});
+await T.t('X11 the canvas\'s own "Generate the imagery" on an unpainted full-artwork plan (the page sends a render with approach artwork and the background brief alone) is answered the same way: laid out as live layers first, never a picture with the words left out and marked as painted (9 December 2026)', async () => {
+  for (const route of ['job', 'imagery']) {
+    anth.artworkText = true; let P; try { P = await written('express', { brief: { channels: ['instagram'], deliverable: 'visual', formats: { instagram: '4:5' } } }); } finally { anth.artworkText = false; }
+    let g = await get(P); const a = g.assets[0]; const v0 = a.versions.find(x => x.id === a.current); eq(v0.mode, 'artwork');
+    const bg = (v0.layout.regions || []).find(x => x.role === 'background');
+    const r = route === 'job' ? await call('POST', '/studio/job', { project: P, asset: a.id, stage: 'render', input: { prompt: (bg && bg.prompt) || 'documentary background, no text', edit: false, approach: 'artwork', baked: (v0.layout || {}).baked, aspect: a.format, size: '1K', note: 'imagery as directed' }, idem: 'render:' + a.id + ':' + v0.id + ':1' })
+      : await call('POST', '/studio/imagery', { project: P, asset: a.id, size: '1K' });
+    eq(r.status, 200, route + ': ' + JSON.stringify(r.body).slice(0, 300));
+    g = await get(P); let a1 = g.assets[0]; let v1 = a1.versions.find(x => x.id === a1.current);
+    eq(v1.mode, 'composition', route + ': laid out as an editable composition first');
+    const live = g.jobs.filter(j => j.stage === 'render' && (j.state === 'queued' || j.state === 'running'));
+    ok(live.length >= 1 && live.every(j => j.input.approach !== 'artwork' && !(j.input.baked || []).length), route + ': the render carries no words: ' + JSON.stringify(live.map(j => [j.input.approach, j.input.baked])));
+    if (route === 'job') ok(r.body.job && live.some(j => j.id === r.body.job.id), 'the page is handed a job it can follow');
+    for (const j of live) { const d = await run(j); eq(d.state, 'done', d.error); }
+    g = await get(P); a1 = g.assets[0]; v1 = a1.versions.find(x => x.id === a1.current);
+    eq(v1.mode, 'composition'); ok(v1.layout.layers.some(l => l.type === 'text' && l.role === 'headline' && !l.hidden), route + ': the headline is still a live layer'); ok(!(v1.layout.baked || []).length, route + ': nothing marked as painted in');
+  }
 });
 
 T.done();

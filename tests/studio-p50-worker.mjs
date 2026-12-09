@@ -60,7 +60,7 @@ await S.t('E1: every bare refusal code in the worker has words, and a refusal re
   } finally { w.restore(); }
 });
 
-await S.t('Q1: opening a project is 9 queries plus at most 10 an asset, the same with 1 version or 8, and with 150 notes', async () => {
+await S.t('Q1: opening a project is 10 queries plus at most 10 an asset, the same with 1 version or 8, and with 150 notes', async () => {
   const counts = [];
   for (const [na, nv, ne] of [[2, 1, 0], [2, 8, 0], [8, 1, 0], [8, 8, 150]]) {
     const w = await workerEnv({ env: env0 });
@@ -75,7 +75,7 @@ await S.t('Q1: opening a project is 9 queries plus at most 10 an asset, the same
   const by = (na, nv, ne) => counts.find(c => c.na === na && c.nv === nv && c.ne === ne).q;
   eq(by(2, 8, 0), by(2, 1, 0), 'versions do not add queries ' + JSON.stringify(counts));
   eq(by(8, 8, 150), by(8, 1, 0), 'versions and notes do not add queries ' + JSON.stringify(counts));
-  ok((by(8, 1, 0) - by(2, 1, 0)) / 6 <= 10 && by(2, 1, 0) - 2 * 10 <= 9, 'at most 9 + 10 an asset: ' + JSON.stringify(counts));
+  ok((by(8, 1, 0) - by(2, 1, 0)) / 6 <= 10 && by(2, 1, 0) - 2 * 10 <= 10, 'at most 10 + 10 an asset (the tenth, 9 December 2026, is the one statement of the change stamp): ' + JSON.stringify(counts));
 });
 
 await S.t('D1: a direction field someone else changed since the editor opened it is not overwritten', async () => {

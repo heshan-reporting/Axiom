@@ -10,7 +10,7 @@
  *        has not passed its checks cannot be approved, and says why
  *   EB5  a detailed project is the seven stages it was: the same wizard, the other answer
  * Run: node --experimental-sqlite tests/studio-express-browser.mjs   (EXPRESS_PORT picks the static server's port, default 8896) */
-import { makeStudio, runner, ok, eq } from './studio-fixture.mjs';
+import { makeStudio, runner, ok, eq, answerFor } from './studio-fixture.mjs';
 import { wizardCreate, openProject } from './studio-flow.mjs';
 import { pngForVersion } from './png.mjs';
 import { stubReport } from './studio-measure-stub.mjs';
@@ -20,12 +20,14 @@ const R = '#studio-root ';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fx = await makeStudio({ port: +(process.env.EXPRESS_PORT || 8896), inspect: false });
 const { api } = fx;
+// EB7 answers the reading of a painted tile itself once it has one; every other call keeps the shared answers
+let READBACK = null; fx.answerWith(/inspecting a rendered social tile/, (sys, user) => READBACK || answerFor(sys, user));
 const T = runner('Express build: asked first, three stages, one confirmation, one approval; detailed unchanged');
 const TEXT = 'Fuel tax credits are under attack: a crossbencher called the credit a subsidy for miners.\n\nPlease respond on social this week, regional focus. Mining directly employs more than 300,000 Australians.';
 const posts = (n0, path) => fx.seen.slice(n0).filter(x => x.method === 'POST' && x.path.split('?')[0] === path).map(x => { try { return JSON.parse(x.body || '{}'); } catch (e) { return {}; } });
 const stages = page => page.$$eval(R + '.st-flow .st-step .st-step-l', els => els.map(e => e.textContent.trim()));
 const step = async id => { let j; for (let i = 0; i < 20; i++) { j = (await api('POST', '/studio/job/step', { id })).job; if (!j || /done|failed|cancelled/.test(j.state)) return j; } return j; };
-let PID = '';
+let PID = ''; let REVIEW_LINK = '';
 // the accessibility gate's own check (axe-core, serious and critical) over the screens this release adds
 const AXE = (() => { try { return fs.readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8'); } catch (e) { return ''; } })();
 async function axe(page, where) {
@@ -167,6 +169,75 @@ await T.t('EB5 a detailed project is the seven stages it was, through the same w
     const rows = (await api('GET', '/studio/list?ns=mca')).projects;
     eq(rows.find(r => r.title === 'Detailed crossbencher').build, 'detailed'); eq(rows.find(r => r.title === 'Express crossbencher').build, 'express');
   } finally { await p2.context().close(); }
+});
+
+await T.t('EB7 Client review takes a Full AI creative once its painted words and mark are read back; until then it cannot be chosen, and the reason names the painting or the reading, never a validation that does not apply (9 December 2026)', async () => {
+  let g = await api('GET', '/studio/get?id=' + PID); const b = g.assets[1];
+  const pr = await api('POST', '/studio/production', { project: PID, mode: 'finished', assets: [b.id], size: '1K' }); eq(pr.done, [b.id], JSON.stringify(pr).slice(0, 300));
+  const form = R + '.st-offer-box[aria-label="Share for review"] ';
+  const row = () => page.locator(form + 'label.st-check:has-text("' + b.title + '")');
+  const openForm = async () => {
+    await page.reload(); await page.waitForFunction(() => typeof go === 'function' && window.AXUI && typeof studioInit === 'function'); await page.evaluate(() => go('studio'));
+    await page.waitForSelector(R + '.st-flow', { timeout: 20000 }).catch(async () => { await openProject(page, 'Express crossbencher'); });
+    await page.click(R + '.st-step:has(.st-step-l:text-is("Ship"))'); await page.waitForSelector(R + '.st-review', { timeout: 20000 });
+    await page.click(R + '.st-review button:has-text("Share for review")'); await page.waitForSelector(form);
+  };
+  // painted, not read back (the open page runs the queued render itself, so the moment before the painting lands is the
+  // worker harness's to hold: tests/studio-express-worker.mjs X9)
+  for (const j of (await api('GET', '/studio/get?id=' + PID)).jobs.filter(j => j.stage === 'render' && (j.state === 'queued' || j.state === 'running'))) await step(j.id);
+  g = await api('GET', '/studio/get?id=' + PID); let a = g.assets.find(x => x.id === b.id); const v = a.versions.find(x => x.id === a.current);
+  eq(v.mode, 'finished'); ok(v.image && v.image.key, 'the painting landed'); eq([a.readiness.technical, a.readiness.production], ['not_applicable', false]);
+  await openForm(); ok(await row().locator('input').isDisabled(), 'not read back: it cannot be chosen');
+  const t1 = await row().textContent(); ok(/painted words and mark not read back yet/.test(t1) && /Review in the Creative Partner/.test(t1) && !/so the Studio measures it/.test(t1), t1);
+  ok(await page.locator(form + 'button:has-text("Create the link")').isDisabled(), 'and no link can be made of nothing');
+  // Ship speaks this build's language: an Express project has no Create or Design stage to send anyone to
+  { const said = (await page.$eval('#studio-root', el => el.innerText + ' ' + [...el.querySelectorAll('[title]')].map(x => x.getAttribute('title')).join(' '))).replace(/\s+/g, ' '); ok(/press Review/.test(said) && /in Make/.test(said), 'the reading is asked for where it happens: ' + (said.match(/.{0,90}read back.{0,170}/g) || []).join(' ~ ').slice(0, 900)); ok(!/in Create|in Design|open it in Review/.test(said), 'no Detailed-build stage is named: ' + (said.match(/.{0,80}(in Create|in Design|open it in Review).{0,40}/) || [''])[0]); }
+  // read back: the piece can be chosen and the link is made
+  READBACK = { fidelity: 5, hierarchy: 5, readability: 5, relevance: 5, identity: 5, reasons: {}, words: { present: [v.copy.headline, v.copy.support, v.copy.cta].filter(Boolean), wrong: [], missing: [] }, marks: { present: (v.layout.baked || []).filter(x => x === 'logo' || x === 'wordmark'), missing: [], wrong: [] }, issues: [], verdict: 'ship', fix: { kind: 'none', instruction: '' }, note: '' };
+  const ij = await api('POST', '/studio/job', { project: PID, asset: b.id, stage: 'inspect', input: { asset: b.id, composed: false } }); const done = await step(ij.job.id); eq(done.state, 'done', done.error);
+  a = (await api('GET', '/studio/get?id=' + PID)).assets.find(x => x.id === b.id); eq(a.readiness.production, true, JSON.stringify(a.readiness.baked));
+  await openForm(); ok(!(await row().locator('input').isDisabled()), 'read back: it can be chosen'); ok(!/not read back|not validated|not generated/.test(await row().textContent()), await row().textContent());
+  await row().locator('input').check(); await page.click(form + 'button:has-text("Create the link")');
+  await page.waitForSelector(R + '.st-offer-box[aria-label="New review link"] input[aria-label="Review link"]', { timeout: 15000 });
+  const link = await page.inputValue(R + '.st-offer-box[aria-label="New review link"] input[aria-label="Review link"]'); REVIEW_LINK = link; ok(/review\.html/.test(link), 'the link is shown once: ' + link.slice(0, 60));
+  const sh = (await api('GET', '/studio/shares?project=' + PID)).shares; eq(sh.length, 1); eq(sh[0].assets, [b.id], 'the link holds the Full AI piece');
+});
+
+await T.t('EB7b what the client writes through the link shows in Ship without leaving it: the page reads it when the window is looked at again (9 December 2026: the row stayed "not opened" and "No client comments yet" until Ship was left and reopened)', async () => {
+  { const done = page.locator(R + '.st-offer-box[aria-label="New review link"] button:has-text("Done")'); if (await done.count()) await done.click(); }
+  const tok = decodeURIComponent((REVIEW_LINK.match(/[#?&]t=([^&#]+)/) || [])[1] || ''); ok(tok, 'the link carries its token: ' + REVIEW_LINK.slice(0, 80));
+  const client = (method, path, body) => fx.handler.fetch(new Request('http://worker.test' + path, { method, headers: { 'Content-Type': 'application/json', 'X-Review-Token': tok }, body: body ? JSON.stringify(body) : undefined }), fx.env, { waitUntil() {}, passThroughOnException() {} }).then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+  const seenBy = await client('GET', '/review/get'); eq(seenBy.status, 200, JSON.stringify(seenBy.body).slice(0, 200)); const it = seenBy.body.assets[0];
+  ok(!/Please make the logo larger/.test(await page.textContent(R + '.st-review')), 'nothing from the client yet');
+  const c = await client('POST', '/review/comment', { asset: it.id, version: it.version.id, text: 'Please make the logo larger', author: 'Dana (MCA)' }); eq(c.status, 200, JSON.stringify(c.body).slice(0, 200));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const t0 = Date.now(); let said = ''; while (Date.now() - t0 < 9000) { said = await page.textContent(R + '.st-review'); if (/Please make the logo larger/.test(said)) break; await page.waitForTimeout(200); }
+  ok(/Please make the logo larger/.test(said) && /Dana \(MCA\)/.test(said), 'the comment and the name as given are in Client review: ' + said.replace(/\s+/g, ' ').slice(-400));
+});
+await T.t('EB8 the stage head never cuts a step or a view off: Make\'s Direction, Words, Canvas and its views, and Ship\'s Approve and Deliver, are whole at 1440, 1280 and 1120 wide with the Creative Partner open (9 December 2026: "Word", "Rec" and an 8-pixel Deliver switch)', async () => {
+  const clipped = () => page.$$eval(R + '.st-stagehead .st-phasesteps, ' + R + '.st-stagehead .st-subnav', els => els.filter(e => e.offsetParent !== null).map(e => { const kids = [...e.children].map(k => k.textContent.trim().replace(/\s+/g, ' ').slice(0, 22)); const r = e.getBoundingClientRect(); return { kids, need: e.scrollWidth, has: Math.round(r.width), over: e.scrollWidth - e.clientWidth }; }).filter(x => x.over > 1 || x.has < 40));
+  const bad = []; const w8 = (sel, what) => page.waitForSelector(sel, { timeout: 8000 }).catch(async () => { throw new Error(what + ' not found: ' + (await page.$eval('#studio-root', el => [...el.querySelectorAll('.st-stagehead')].map(x => x.className).join(',') + ' | ' + el.innerText.replace(/\s+/g, ' ').slice(0, 420)))); });
+  { const done = page.locator(R + '.st-offer-box[aria-label="New review link"] button:has-text("Done")'); if (await done.count()) await done.click(); }
+  for (const w of [1440, 1280, 1120]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    await page.click(R + '.st-step:has(.st-step-l:text-is("Make"))', { timeout: 8000 }); await page.waitForSelector(R + '.st-stagehead, ' + R + '.st-dock-views', { timeout: 8000 });
+    if (!(await page.locator(R + '.st-stagehead .st-phasesteps').count())) { await page.locator(R + 'button:text-matches("^Board")').first().click({ timeout: 8000 }); }
+    await w8(R + '.st-stagehead .st-phasesteps', 'Make steps at ' + w); await page.waitForTimeout(250);
+    for (const c of await clipped()) bad.push('Make at ' + w + ': ' + JSON.stringify(c));
+    if (w === 1440) { const said = (await page.$eval('#studio-root', el => el.innerText)).replace(/\s+/g, ' '); const m = said.match(/.{0,50}(Ready for Review|Continue to Review|approve it in Review|approves, in Review|in Create\b|words in Copy).{0,30}/); ok(!m, 'the Board of an Express project names only its own stages (Brief, Make, Ship): ' + (m || [''])[0]); ok(/Ready for Ship\.|Continue to Ship/.test(said) || !/pass their checks/.test(said), 'and the way on is Ship'); }
+    if (process.env.EB8_SHOTS) await page.screenshot({ path: process.env.EB8_SHOTS + '/make-' + w + '.png' });
+    await page.click(R + '.st-step:has(.st-step-l:text-is("Ship"))', { timeout: 8000 }); await w8(R + '.st-stagehead .st-phasesteps', 'Ship steps at ' + w); await page.waitForTimeout(250);
+    for (const c of await clipped()) bad.push('Ship, Approve at ' + w + ': ' + JSON.stringify(c));
+    await page.click(R + '.st-stagehead .st-substep:has-text("Deliver")', { timeout: 8000 }); await page.waitForTimeout(350);
+    // the longest the Deliver actions get: the package's download link beside "Prepare again"
+    await page.evaluate(() => { const acts = document.querySelector('#studio-root .st-stagehead .st-stagehead-acts'); if (acts && !acts.querySelector('[data-eb8]')) { const a = document.createElement('a'); a.className = 'btn sm'; a.setAttribute('data-eb8', '1'); a.textContent = 'Download studio-mca-pmxg3xswfgfnok.zip (265 KB)'; acts.insertBefore(a, acts.firstChild); } });
+    await page.waitForTimeout(150);
+    for (const c of await clipped()) bad.push('Ship, Deliver at ' + w + ': ' + JSON.stringify(c));
+    if (process.env.EB8_SHOTS) await page.screenshot({ path: process.env.EB8_SHOTS + '/deliver-' + w + '.png' });
+    ok(await page.locator(R + '.st-stagehead .st-substep:has-text("Approve")').isVisible(), 'the way back to Approve is on screen at ' + w);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  eq(bad, [], 'nothing in the stage head is cut off');
 });
 
 await page.context().close();

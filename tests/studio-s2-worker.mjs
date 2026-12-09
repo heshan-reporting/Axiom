@@ -63,6 +63,10 @@ await T.t('finished-mode production: one render job that paints the whole piece,
   ok(/wordmark/i.test(rj.input.prompt) && /exactly as attached|reproduce it exactly|as supplied/i.test(rj.input.prompt), 'the mark is to be reproduced from the attached file: ' + rj.input.prompt);
   ok(/client logo must not appear|no client logo|must not appear/i.test(rj.input.prompt), 'HOOF: the MCA logo is forbidden in words too');
   eq(rj.input.marks.map(m => m.role), ['wordmark'], 'only the wordmark is sent: ' + JSON.stringify(rj.input.marks));
+  // 9 December 2026: while the painting is still queued there is nothing to look at, so the design cannot be approved, with or without "approve anyway"
+  for (const ack of [false, true]) { const early = await call('POST', '/studio/approve', { asset: A, part: 'design', decision: 'approve', reason: 'pressed while it was painting', acknowledgeInspection: ack || undefined }); eq(early.status, 409, 'ack ' + ack + ': ' + JSON.stringify(early.body).slice(0, 200)); eq(early.body.error, 'not_painted'); ok(/has not been painted yet/.test(early.body.detail), early.body.detail); }
+  ok(!((await assetOf(P, A)).approvals || {}).design, 'nothing was recorded');
+  const insEarly = await call('POST', '/studio/job', { project: P, asset: A, stage: 'inspect', input: { asset: A, composed: false }, idem: 's2-ins-early' }); eq(insEarly.status, 409, 'a review of nothing is not queued to fail: ' + JSON.stringify(insEarly.body).slice(0, 200)); eq(insEarly.body.error, 'not_painted');
   const g0 = gem.calls.length; const done = await run(rj); eq(done.state, 'done', done.error); eq(gem.calls.length, g0 + 1);
   const parts = gem.calls[gem.calls.length - 1].body.contents[0].parts; const imgs = parts.filter(x => x.inline_data);
   eq(imgs.length, 1, 'exactly one image input: the wordmark'); eq(imgs[0].inline_data.data, PNG_MARK, 'the bytes are the HOOF wordmark file, not the MCA logo');
@@ -94,6 +98,11 @@ await T.t('readiness: technical validation does not apply; the painted words and
   let rd1 = (await assetOf(P, A)).readiness; eq(rd1.baked.verified, false); ok(/wordmark/.test(rd1.baked.why), rd1.baked.why);
   eq(rd1.baked.markProblem, { missing: ['wordmark'], wrong: [] }, 'S23: the reading names the identity problem, so the page offers the editable path (the exact file) rather than another roll');
   eq((await call('POST', '/studio/approve', { asset: A, part: 'design', decision: 'approve', reason: 'looks right to me' })).status, 409);
+  // 9 December 2026: "approve anyway" does not stand in for the reading of a finished creative - delivery, client review and Ship all
+  // wait for it, so an approval recorded without it led nowhere; the answer names the three ways on instead
+  const anyway = await call('POST', '/studio/approve', { asset: A, part: 'design', decision: 'approve', reason: 'I looked at it', acknowledgeInspection: true }); eq(anyway.status, 409, JSON.stringify(anyway.body).slice(0, 300)); eq(anyway.body.error, 'finished_unverified');
+  ok(/Review/.test(anyway.body.detail) && /Regenerate/.test(anyway.body.detail) && /Editable/.test(anyway.body.detail) && /wordmark/.test(anyway.body.detail), anyway.body.detail);
+  ok(!((await assetOf(P, A)).approvals || {}).design, 'no design approval was recorded');
   // a second inspection reads everything back: now the words and the mark are verified and approval stands
   inspectAnswer = Object.assign({}, inspectAnswer, { identity: 5, marks: { present: ['wordmark'], missing: [], wrong: [] }, issues: [], verdict: 'ship', fix: { kind: 'none', instruction: '' } });
   const i2 = await call('POST', '/studio/job', { project: P, asset: A, stage: 'inspect', input: { asset: A, composed: false }, idem: 's2-ins2' }); const d2 = await run(i2.body.job); eq(d2.state, 'done', d2.error);
@@ -103,6 +112,12 @@ await T.t('readiness: technical validation does not apply; the painted words and
 await T.t('a revision is a new generated version (regenerate), never a layer edit; the mark goes along again; export carries the bitmap itself', async () => {
   const g0 = gem.calls.length;
   const r = await call('POST', '/studio/finished/regenerate', { asset: A, copy: { headline: 'Fact: the credit is not a subsidy' }, instruction: 'Warmer light', size: '2K' }); eq(r.status, 200, JSON.stringify(r.body)); ok(r.body.job);
+  // 9 December 2026, two people on one piece: while that painting is being made, a second regeneration with other words is refused
+  // (nothing spent, nothing queued), and the same press again is the same job
+  const jobsBefore = (await get(P)).jobs.filter(j => j.stage === 'render').length;
+  const r2nd = await call('POST', '/studio/finished/regenerate', { asset: A, instruction: 'Make it night', size: '2K' }); eq(r2nd.status, 409, JSON.stringify(r2nd.body).slice(0, 200)); eq(r2nd.body.error, 'render_in_flight'); ok(/already being painted/.test(r2nd.body.detail), r2nd.body.detail);
+  const rSame = await call('POST', '/studio/finished/regenerate', { asset: A, copy: { headline: 'Fact: the credit is not a subsidy' }, instruction: 'Warmer light', size: '2K' }); eq(rSame.status, 200, 'the same press again: ' + JSON.stringify(rSame.body).slice(0, 200)); eq(rSame.body.job, r.body.job, 'is the same job');
+  eq((await get(P)).jobs.filter(j => j.stage === 'render').length, jobsBefore, 'no second render was queued');
   const rj = (await call('GET', '/studio/job?id=' + r.body.job)).body.job; eq([rj.input.finished, rj.input.approach], [true, 'artwork']); eq(rj.input.marks.map(m => m.role), ['wordmark']); ok(/Fact: the credit is not a subsidy/.test(rj.input.prompt) && /Warmer light/.test(rj.input.prompt), rj.input.prompt);
   const done = await run(rj); eq(done.state, 'done', done.error); eq(gem.calls.length, g0 + 1);
   const a = await assetOf(P, A); const v = curOf(a); eq(v.mode, 'finished'); eq(v.copy.headline, 'Fact: the credit is not a subsidy'); eq(v.layout.layers, []); ok(v.image.key !== FIN.image.key, 'a new bitmap');
@@ -145,5 +160,23 @@ await T.t('finished mode with no mark on file fails before any render is spent, 
   const g0 = gem.calls.length;
   const j0 = await call('POST', '/studio/job', { project: p3.body.id, stage: 'copy', input: { channels: ['linkedin'], deliverable: 'visual', instruction: 'One tile', acknowledge: true }, idem: 's2-copy3' }); const j = await run(j0.body.job);
   eq(j.state, 'failed', JSON.stringify(j)); ok(/mark_missing|not on file/i.test(j.error) && /not retried/.test(j.error), j.error); eq(gem.calls.length, g0, 'no render was queued or spent');
+});
+await T.t('client review: a finished creative goes in front of the client as its painted bitmap once its words and mark are read back, and not before (9 December 2026: "not validated yet", the piece could never be chosen)', async () => {
+  const a = await assetOf(P, A); const v = curOf(a); eq(v.mode, 'finished'); eq([a.readiness.technical, a.readiness.production], ['not_applicable', true], 'read back, approved, and no technical validation to pass');
+  const sh = await call('POST', '/studio/share', { project: P, assets: [A], label: 'Finished round 1', expiresDays: 7, allowApprove: true }); eq(sh.status, 200, JSON.stringify(sh.body));
+  const tok = { 'X-Review-Token': sh.body.token };
+  const g = await w.call('GET', '/review/get', null, null, tok); eq(g.status, 200, JSON.stringify(g.body));
+  const it = g.body.assets[0]; eq([it.state, it.kind, it.version.id, it.agencyApproved], ['ready', 'finished', v.id, true], JSON.stringify(it)); eq(it.copy.headline, v.copy.headline);
+  ok(it.image && it.image.indexOf('/review/file?asset=' + A) === 0, 'the client is shown a file: ' + it.image);
+  eq((await w.call('GET', it.image, null, null, tok)).status, 200, 'the file served is the painted bitmap on record');
+  const d = await w.call('POST', '/review/decision', { asset: A, version: v.id, decision: 'approve', author: 'The client' }, null, tok); eq(d.status, 200, JSON.stringify(d.body));
+  // a new painting has not been read back: the open link says the piece is being revised, and a new link is refused with the reason
+  const r = await call('POST', '/studio/finished/regenerate', { asset: A, instruction: 'Cooler light', size: '1K' }); eq(r.status, 200, JSON.stringify(r.body));
+  eq((await run((await call('GET', '/studio/job?id=' + r.body.job)).body.job)).state, 'done');
+  const a2 = await assetOf(P, A); ok(curOf(a2).image.key !== v.image.key, 'a new bitmap'); eq(a2.readiness.production, false);
+  const g2 = await w.call('GET', '/review/get', null, null, tok); eq(g2.body.assets[0].state, 'in_revision'); ok(!g2.body.assets[0].image, 'the unread bitmap is not shown');
+  eq((await w.call('GET', it.image, null, null, tok)).status, 404, 'the earlier bitmap is no longer served as current');
+  const sh2 = await call('POST', '/studio/share', { project: P, assets: [A], label: 'Finished round 2' }); eq(sh2.status, 409, JSON.stringify(sh2.body)); eq(sh2.body.error, 'not_reviewable');
+  ok(/read back/.test(sh2.body.detail) && !/not validated/.test(sh2.body.detail), 'the refusal names the reading, not a validation that does not apply: ' + sh2.body.detail);
 });
 const res = T.done(); w.restore(); process.exit(res.fail ? 1 : 0);

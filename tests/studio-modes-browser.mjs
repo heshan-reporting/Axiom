@@ -28,9 +28,19 @@ await T.t('the production mode is chosen in Design once the words are ready: bot
   const ed = await page.textContent(R + '.st-pmode:has-text("Editable creative")'); ok(/live layers/.test(ed) && /editable/.test(ed), ed);
   const fa = await page.textContent(R + '.st-pmode:has-text("Full AI creative")'); ok(/paints the whole piece/.test(fa) && /not editable as layers/.test(fa), fa);
   await page.click(R + '.st-pmode:has-text("Full AI creative")');
+  // 9 December 2026: while the painting is still being made there is nothing to read back, so Review cannot be pressed
+  // (it failed with "no_image: nothing rendered to inspect" and left a failed job on the project for good)
+  const release = fx.hold(/^\/studio\/job\/step/);
   await page.click(R + '.st-pmodes .st-stepbar button:has-text("Generate 1 piece")');
   const row = await latest('mca'); pid = row.id;
   await page.waitForSelector(R + '.st-head .st-chip:has-text("Finished creative")', { timeout: 30000 });
+  try {
+    const rv = page.locator(R + 'button:has-text("Review v")').first(); await rv.waitFor({ timeout: 15000 });
+    ok(await rv.isDisabled(), 'Review waits for the painting'); const why = (await rv.getAttribute('title')) || ''; ok(/not been painted yet|painting/i.test(why) && !/One model call; it approves nothing/.test(why), 'and says so: ' + why);
+    // and the Board says what is happening, not that a composition waits for its copy to be marked ready
+    const wm = page.locator(R + '.st-imagery-wait'); if (!(await wm.count())) await page.locator(R + 'button:text-matches("^Board")').first().click({ timeout: 8000 }).catch(() => {});
+    await wm.waitFor({ timeout: 8000 }); const wt = (await wm.textContent()).replace(/\s+/g, ' '); ok(/being painted/.test(wt) && !/copy marked ready|composition/.test(wt), wt);
+  } finally { release(); }
   const d = await settle(pid); eq((d.brief.production || {}).mode, 'finished'); eq(d.assets.length, 1); aid = d.assets[0].id;
   const v = d.assets[0].versions[d.assets[0].versions.length - 1]; eq(v.mode, 'finished', 'the version is a finished bitmap'); eq(v.layout.layers, []); ok(v.image && v.image.key, 'the bitmap landed'); ok(v.layout.baked.indexOf('logo') >= 0, 'the MCA logo (the kit policy here) was painted from its file: ' + v.layout.baked.join(','));
   const rj = d.jobs.find(j => j.stage === 'render'); eq(rj.input.finished, true); eq(rj.input.marks.map(m => m.role), ['logo']);
@@ -56,6 +66,9 @@ await T.t('the asset view shows one bitmap labelled as such: no layout editor, n
 await T.t('Review waits for the painted words and the mark to be read back, and says so; the worker refuses the design approval until then; Quality says the technical validation does not apply', async () => {
   await page.click(R + '#st-tabbtn-checks');
   const q = await page.textContent(R + '#st-tab-checks'); ok(/technical validation does not apply/.test(q) && /not applicable/.test(q) && /not verified/.test(q), q.slice(0, 400));
+  // 9 December 2026: the approval of a finished creative's design waits for the reading; the button says so rather than offering an "approve anyway" that led nowhere
+  const apb = page.locator(R + '.st-approve button:has-text("Approve design")'); eq(await apb.count(), 1); ok(await apb.isDisabled(), 'the design of an unread finished creative cannot be approved on the canvas');
+  ok(/read back/.test(await apb.getAttribute('title') || '') && /Review/.test(await apb.getAttribute('title') || ''), 'and the button says what it waits for: ' + await apb.getAttribute('title'));
   // the caption edit was a copy change: mark the words ready again
   await page.click(R + '.st-step:has(.st-step-l:text-is("Copy"))'); await page.waitForSelector(R + '.st-ready-check input:not([disabled])');
   if (!(await page.isChecked(R + '.st-ready-check input'))) { await page.click(R + '.st-ready-check input'); await page.waitForFunction(() => /Ready for design/.test(document.querySelector('#studio-root .st-copy-badge').textContent), null, { timeout: 15000 }); }

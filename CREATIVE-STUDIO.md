@@ -4351,3 +4351,157 @@ same shape was in Generate imagery's attempt check and the withdrawal of a recor
 - `tests/d1lite.mjs` refuses a bound or literal LIKE or GLOB pattern over 50 bytes (`likeMax`), as D1 does, so every harness
   now holds the worker to it. `tests/d1-like-limit-worker.mjs` (2); `studio-variations-worker` failed seven cases on the
   stricter fixture before the fix.
+
+## 70. Full AI from a plan with no text elements, and Full AI in Client review (build `2026-12-09.studio-p81`, page `?v=r56`; 9 December 2026)
+
+Two reports from the owner on the day of the team's first walkthrough, both on a Full AI creative in an Express project on MCA.
+
+### 70.1 A full-artwork plan that places no text elements is still painted
+
+"0 pieces in production (full AI creative) 0 renders queued at 2K. Not queued: Instagram portrait (it has no composition to brief
+the painting from)." The copy step accepts a plan whose approach is `artwork` and whose elements hold no text (the words are
+painted), and files a version with mode `artwork` and no text layer. `stProduction` in finished mode refused any piece with no
+text layer, though the painting is briefed from the version's words and the plan's concept (`stFinishedPromptParts`), not from
+where text layers sit. Both builds shared the gap.
+
+- A piece whose layout approach is `artwork` and which has a headline, a support line or a call to action is queued. A piece
+  with no text layer and no words is still refused with the same sentence.
+- Harness: `tests/studio-express-worker.mjs` X9 (failed with the owner's exact sentence before the fix). The owner deployed this
+  part the same morning from the working tree (revision `b018e8abd1ec-dirty`, build still stamped p80; commit `cc541e6`).
+
+### 70.2 A Full AI creative can go in front of a client
+
+"I cannot click on share with the client generate link." In Client review the piece read "not validated yet - open it so the
+Studio measures it" and its box could not be ticked, so Create the link stayed off. The page asked for a passing technical
+validation and so did the worker (`stReviewable`), and a finished creative never has one: its validation is `not_applicable`.
+Approval and delivery already used the reading back of the painted words and mark (`readiness.production`); Client review had
+not been given that rule, so no Full AI piece could ever be shared.
+
+- `stReviewable`: a version with mode `finished` is reviewable when its bitmap is on file, the inspection has read every
+  painted word and the mark back (`readiness.production`, the rule the export uses) and the file is one this project owns. The
+  client is served that bitmap (`kind: 'finished'`). Not painted yet, or not read back, is refused with that reason; an open
+  link shows the piece as being revised when a new painting has not been read back.
+- The page's Client review form follows the same rule. A Full AI piece that cannot be chosen says "not generated yet" or
+  "painted words and mark not read back yet - open it and press Review in the Creative Partner (1 model call)".
+- `PAGE_NEEDS_BUILD` is 81: on an older worker the page would offer a piece the worker refuses.
+- A client's approval through the link still needs the agency's copy and design approvals standing on that version, as before.
+
+Harness: `tests/studio-s2-worker.mjs` (9; the client-review case failed with "not validated" before the fix),
+`tests/studio-express-worker.mjs` X9 (the not-painted-yet refusal), `tests/studio-express-browser.mjs` EB7 (failed on the old
+hint before the page fix). **Not verified:** the live worker and a real painting; the moment before a painting lands is held
+in the worker harness only, because an open page runs the queued render itself.
+
+### 70.3 Editable means live words
+
+Found reading the code before the team's second walkthrough. In an Express project whose plan is a full artwork, pressing
+Editable creative queued a render with `approach: 'artwork'`: the words were painted into the bitmap and marked baked, so the
+"editable" piece had nothing to edit. The canvas's own Generate the imagery did the same through a bare render job.
+
+- `stEditableFromArtwork`: before any render, an unpainted `artwork` version of a guided project is filed again as a
+  `composition` from the same plan with the approach set to `editable` (the house composition when the plan places no text):
+  live type, the mark from its file, `context.convertedFrom` naming the version it came from. Only the background is rendered.
+- All three routes go through it: `/studio/production` in editable mode, `/studio/imagery`, and a bare `render` on
+  `/studio/job` (answered with `relaid: true`). A failure answers `relayout_failed` (409) and queues nothing.
+- A painted artwork version is left as it is: nothing a person has already seen is replaced.
+
+Harness: `tests/studio-express-worker.mjs` X10, X11.
+
+### 70.4 A Full AI creative is approved only once it has been read
+
+Three dead ends on one piece: Approve design could be pressed while the painting was still queued; a Review could be asked of
+a painting that did not exist; and after a failed read-back the page offered "Approve anyway", which recorded an approval the
+export then refused.
+
+- `/studio/approve` (design) on a `finished` version with no bitmap answers `not_painted` (409). With a bitmap whose words and
+  mark have not been read back as approved, `acknowledgeInspection` no longer stands in for the reading: it answers
+  `finished_unverified` (409) and names the three ways on: Review again, Regenerate, or Switch to Editable. Nothing is recorded.
+- An `inspect` job on an unpainted finished version answers `not_painted` (409) and queues nothing.
+- The page's Approve design button is off with the reason in its title until the reading stands (`finWaits`), and the
+  "Approve anyway" offer is not shown for a finished creative.
+- **A product decision the owner can reverse:** a person can no longer approve a Full AI creative over a failed reading. The
+  export has always refused such a piece, so the old approval led nowhere.
+
+Harness: `tests/studio-s2-worker.mjs`, `tests/studio-modes-browser.mjs`.
+
+### 70.5 Several people in the Studio at once: who is here, and their changes arriving
+
+Asked for by the owner for the team's testing: separate sign-ins, and a way to see who is using the Studio now.
+
+- **Sign-ins are the ones that exist.** A roster key (`AXIOM_KEYS`) or a tester link (`AXIOM_GUEST_KEYS`, made with
+  `tools/guest-link.py`) is one person. `/auth/me` and `/studio/status` now answer the name on the sign-in, and the header
+  shows it.
+- **Who is here.** D1 `studio_presence`, one row per sign-in (`pid`), written by `GET /studio/here?ns=&project=&stage=&asset=`.
+  The page calls it every 25 seconds while its tab is on screen, on focus, and with `leave=1` when the tab closes. A row older
+  than 90 seconds (`ST_HERE_WINDOW`) is not answered. The answer lists the other people: name, role, whether a tester link,
+  client, project title, stage, and an opaque id (never the key or its hash). A tester link scoped to a client is told only
+  about people in that client; a sign-in with no key is not recorded.
+- **The header** shows your own initials and, beside them, the people here: faces in the library, only the people in the open
+  project inside a project (ringed), the rest as a count; a laptop-width header (under 1340 px) keeps the count alone, a project header under 1100 px your
+  initials with a dot when someone else is here, and under 900 px a project header leaves it to the library (S30: the
+  project's name keeps its room). The list under it names
+  each person, what their sign-in may do, and where they are, with Open for a colleague's project in the same client. A library
+  row shows who has that project open.
+- **Their changes arrive.** `stStamp(project)` is one string from one statement: the project's revision, its assets, events
+  and sources (what a person changes), then its jobs (which move by themselves while a render runs). `/studio/get` carries it
+  and `/studio/here` answers the current one for the project named; when it differs from the one the page holds, the page
+  reads the project again (once per stamp). It says "Updated · also here: names" only when the person parts moved and this
+  page wrote nothing since its last heartbeat: your own save, and a running render, are read again quietly. Nothing is
+  merged: a save over a colleague's newer revision is still refused by the revision check, as before.
+- Opening a project is one query dearer for the stamp: the budget in `tests/studio-p50-worker.mjs` Q1 is 10 plus 10 an asset.
+- The stage navigator shares the header by what each name needs (`flex: 1 1 auto` above 1180px): with equal shares
+  "03 Direction" ran into "04 Copy" once anything else took room. Under 1340px a project header drops the "left today" suffix.
+- `PAGE_NEEDS_BUILD` stays 81: the page needs `/studio/here`.
+- **Capacity is unchanged and is the owner's to set:** the team's day is `STUDIO_DAILY_CALLS` (200) and
+  `STUDIO_DAILY_IMAGES` (60); a person's is 120 calls and 40 images, a tester link's 40 and 12.
+
+Harness: `tests/studio-here-worker.mjs` (8), `tests/studio-here-browser.mjs` (HB1 to HB5, HB4b). **Not verified:** two real browsers
+against the live worker; the timing of the 25-second heartbeat under a real network.
+
+### 70.6 Smaller fixes of the same day
+
+- **One painting at a time.** `/studio/finished/regenerate` while a render of that piece is queued or running answers
+  `render_in_flight` (409) unless it is the same request again, which is answered with the same job. Two people regenerating
+  one piece no longer paint it twice.
+- **Express speaks its own stages.** The reason Ship is locked on an unread Full AI piece names Make and asks for no copy
+  approval; the page's "open it in Create" wording says Make in an Express project (`createWord`).
+
+Harness: `tests/studio-s2-worker.mjs`, `tests/studio-express-worker.mjs` X9, `tests/studio-express-browser.mjs` EB7.
+
+### 70.7 What a click-through of both builds found
+
+A subagent walked five paths in the browser fixture (Express Editable, Express Full AI, Detailed, a read-only key, and
+light/dark at two widths; providers mocked). No page error and no failed Studio request. Fixed from its list:
+
+- **The stage head never cuts a step or a view off.** With the Creative Partner open at 1440 wide, Make's steps read
+  "Direction / Word", its views "Board 3 / Rec", and Deliver's Approve/Deliver switch was 8 pixels wide beside the download
+  link, so there was no visible way back to Approve. The steps and views now keep the width their words need and the actions
+  move to a second line when the row is short (`studio-shell.css`, the last rule). EB8, at 1440, 1280 and 1120.
+  The head's gaps and view tabs are a little tighter so a head a few pixels short stays one line (S32: at most 180 px tall
+  at 1366 x 768).
+- **Review waits for the painting.** The Creative Partner's Review button is off, with the reason, while a Full AI creative
+  has not been painted (`unpainted`); the worker refuses the job as well (s.70.4). Before, it failed with "no_image" and left
+  a failed job on the project. `tests/studio-modes-browser.mjs`, with the render held.
+- **While renders run the Board says so**: "1 piece is being painted. Each painting lands here when it is ready..." instead of
+  "1 composition waiting for imagery ... copy marked ready".
+- **What the client writes shows in Ship without leaving it.** Client review reads its links and comments again when the
+  project's stamp moves (a client comment or decision is an event), so it arrives with the next heartbeat or when the window
+  is looked at again. EB7b.
+- **Express names its own stages on the Board too**: "Ready for Ship", "Continue to Ship", "Next: approve it in Ship",
+  "check the words in Words", "only a person approves, in Ship" (`reviewWord`, `copyWord`).
+
+Left as found, none of them blocking: the notice "n pieces in production ... renders queued" stays until dismissed; Undo is off
+after a Text-panel headline edit or "Use this layout"; after Generate 5 variations the Creative Partner names the newest
+version while the canvas shows the one in use; Switch to Editable adds a piece whose imagery is still to be generated, so the
+counts read one more; a Detailed project's locked Review says "in Design" where the stage is called Create; the read-only
+view explains itself thinly; Light/Dark is offered in the library only.
+
+### 70.8 An image provider that stays down is called an outage, with a Retry
+
+Images come from one model. When it answers 503 (or 429, or nothing) until the policy is used up, the render ends with its
+last status and "it has refused or been tried as often as the policy allows (not retried)". The page read "refus" and "not
+retried" in that sentence, so it said **"The model declined this request. Reword the instruction or brief"** and offered no
+Retry: wrong on both counts, and what a team would see on a day the provider is overloaded. It now says "The image provider
+kept failing ... Your work is kept" with **Retry render** (`explain` and the job notice in `studio.js`; the worker's message is
+unchanged). `tests/studio-journey-browser.mjs` step 6 had been failing on this since images moved to one model (it failed the
+same way on `cc541e6`); its attempt count now follows the one-model policy (two attempts of two requests, as
+`tests/studio-worker.mjs` has it).

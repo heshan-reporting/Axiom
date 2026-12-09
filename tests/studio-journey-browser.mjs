@@ -260,7 +260,7 @@ await T.t('6. a provider outage: the set is kept, the failure is explained with 
   await page.waitForFunction(() => /provider is busy|image provider kept failing/.test((document.querySelector('#studio-root .st-notice') || {}).textContent || ''), null, { timeout: 60000 });
   let d = await settle(pr.id);
   eq(env.MIND_DB.db.prepare("SELECT COUNT(*) AS n FROM studio_events WHERE kind='production'").get().n - prod0, 1, 'one production');
-  eq(d.assets.length, 1, 'the composition was made and kept'); const rj = d.jobs.find(j => j.stage === 'render'); eq([rj.state, rj.attempts], ['failed', 3], 'three attempts, then failed');
+  eq(d.assets.length, 1, 'the composition was made and kept'); const rj = d.jobs.find(j => j.stage === 'render'); eq([rj.state, rj.attempts], ['failed', 2], 'two attempts of two requests (one model, four requests: tests/studio-worker.mjs), then failed'); ok(!/declined/.test(await page.textContent(R + '.st-notice').catch(() => '')), 'an outage is not called the model declining');
   { const nt = await page.textContent(R + '.st-notice').catch(() => '(no notice)'); ok(/Your work is kept/.test(nt) && await page.$(R + '.st-notice button:has-text("Retry render")'), 'the notice explains and offers Retry: ' + String(nt).replace(/\s+/g, ' ').slice(0, 300)); }
   ok(/failed/.test(await page.textContent(R + '.st-workspace-activity')), 'the failed job is visible beside the work (the activity panel)');
   await shot(page, 'provider-down');

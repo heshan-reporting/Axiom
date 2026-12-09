@@ -1020,3 +1020,76 @@ body.in-studio #studio-root{height:100%}
 #studio-root .st .st-dock-views .st-phasesteps-bar{display:flex;flex-direction:column;align-items:stretch;gap:2px;width:100%;padding:0 0 6px;margin:0 0 6px;border:0;border-bottom:1px solid var(--sk-line);border-radius:0;background:none;overflow:visible}
 #studio-root .st .st-dock-views .st-phasesteps-bar .st-substep{justify-content:center;padding:4px 2px;font-size:10.5px;white-space:nowrap}
 #studio-root .st .st-dock-views .st-phasesteps-bar .st-substep-n{display:none}
+
+/* Who is here (9 December 2026): your own initials and the other people in the Studio now, in the header; the list under it;
+   the same initials on a library row whose project someone has open. A ring marks a person in the project on screen. */
+#studio-root .st .st-people{position:relative;display:inline-flex;flex-shrink:0}
+#studio-root .st .st-people-btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 4px 0 4px;border-radius:999px;border:1px solid transparent;background:var(--sk-raised);cursor:pointer;transition:border-color .15s,background-color .15s}
+#studio-root .st .st-people-btn:hover{border-color:var(--sk-line-2)}
+#studio-root .st .st-people-btn.on{border-color:var(--sk-accent)}
+#studio-root .st .st-people-btn:focus-visible{outline:2px solid var(--sk-accent);outline-offset:2px}
+#studio-root .st .st-av{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;flex-shrink:0;font:650 10.5px/1 var(--sk-font);letter-spacing:.02em;color:#fff;background:hsl(var(--av-h,198) 44% 36%);box-shadow:0 0 0 2px var(--sk-raised);user-select:none}
+#studio-root .st .st-av.me{background:var(--sk-accent);color:var(--sk-accent-ink)}
+#studio-root .st .st-av.same{box-shadow:0 0 0 2px var(--sk-good)}
+#studio-root .st .st-av.guest{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.16) 0 3px,transparent 3px 6px)}
+#studio-root .st .st-av.more{width:auto;min-width:0;padding:0 2px 0 5px;background:none;box-shadow:none;color:var(--sk-sub);font-size:11px;font-weight:600}
+#studio-root .st .st-av-stack{display:inline-flex;align-items:center}
+#studio-root .st .st-av-stack .st-av + .st-av{margin-left:-6px}
+#studio-root .st .st-av-stack .st-av + .st-av.more{margin-left:0}
+#studio-root .st .st-av-stack .st-av.same{z-index:1}
+#studio-root .st .st-people-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:70;width:330px;max-width:calc(100vw - 24px);max-height:min(80vh,620px);overflow:auto;padding:10px 10px 8px;border-radius:var(--sk-r-lg);border:1px solid var(--sk-line-2);background:var(--sk-panel);box-shadow:var(--sk-sh-2);text-align:left;animation:st-people-in .16s var(--sk-ease-out)}
+@keyframes st-people-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+#studio-root .st .st-people-h{font:650 11px/1 var(--sk-font);letter-spacing:.06em;text-transform:uppercase;color:var(--sk-quiet);padding:4px 6px 8px}
+#studio-root .st .st-people-row{display:flex;align-items:center;gap:10px;padding:7px 6px;border-radius:var(--sk-r-sm)}
+#studio-root .st .st-people-row + .st-people-row{border-top:1px solid var(--sk-line)}
+#studio-root .st .st-people-row .st-av{width:30px;height:30px;font-size:11.5px;box-shadow:none}
+#studio-root .st .st-people-row .st-av.same{box-shadow:0 0 0 2px var(--sk-panel),0 0 0 4px var(--sk-good)}
+#studio-root .st .st-people-who{flex:1 1 0;min-width:0;font-size:12.5px;line-height:1.35;color:var(--sk-ink)}
+#studio-root .st .st-people-who b{font-weight:650}
+#studio-root .st .st-people-sub{color:var(--sk-sub);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#studio-root .st .st-people-sub.dim{color:var(--sk-quiet)}
+#studio-root .st .st-people-tag{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:600;color:var(--sk-sub);background:var(--sk-raised);vertical-align:1px}
+#studio-root .st .st-people-tag.same{color:var(--sk-good);background:color-mix(in srgb,var(--sk-good) 14%,transparent)}
+#studio-root .st .st-people-none{padding:10px 6px 12px;color:var(--sk-sub);font-size:12.5px;border-top:1px solid var(--sk-line)}
+#studio-root .st .st-people-foot{margin-top:6px;padding:8px 6px 2px;border-top:1px solid var(--sk-line);color:var(--sk-quiet);font-size:11px;line-height:1.45}
+#studio-root .st .st-synced{display:inline-flex;align-items:center;gap:6px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 10px;border-radius:999px;font-size:11.5px;color:var(--sk-good);background:color-mix(in srgb,var(--sk-good) 12%,transparent);animation:st-people-in .2s var(--sk-ease-out)}
+#studio-root .st .st-synced::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--sk-good);flex-shrink:0}
+#studio-root .st .st-lib-here{display:inline-flex;align-items:center;gap:6px;margin-left:8px;vertical-align:middle}
+#studio-root .st .st-lib-here .st-av{width:20px;height:20px;font-size:9px;box-shadow:0 0 0 2px var(--sk-panel)}
+#studio-root .st .st-lib-here-w{font-size:11px;color:var(--sk-good);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){#studio-root .st .st-people-pop,#studio-root .st .st-synced{animation:none}}
+/* a laptop-width header with a project's stages in it keeps the count and your own initials; the faces are in the list */
+#studio-root .st .st-av.more.all{display:none}
+@media (max-width:1340px){
+  #studio-root .st.has-project .st-av-stack .st-av:not(.all){display:none}
+  #studio-root .st.has-project .st-av-stack .st-av.more.all{display:inline-grid}
+  #studio-root .st .st-synced{display:none}
+  /* and the count of calls left stays in the chip's title: the stages need the width more */
+  #studio-root .st.has-project .st-prov-left{display:none}
+}
+/* a tablet-width project header has no room to spare (S30: the project's name keeps its 210 px): your initials alone, with a
+   dot when someone else is here; the list is one press away */
+@media (max-width:1100px){
+  #studio-root .st.has-project .st-av-stack{display:none}
+  #studio-root .st.has-project .st-people-btn{position:relative;height:30px;padding:0 2px;background:none}
+  #studio-root .st.has-project .st-people-btn.some::after{content:'';position:absolute;top:-1px;right:-1px;width:8px;height:8px;border-radius:50%;background:var(--sk-good);box-shadow:0 0 0 2px var(--sk-panel)}
+}
+/* narrower still, the project header is full (the name, the save state, Jobs, the models, Help): who is here is shown in the
+   library, one press back */
+@media (max-width:900px){#studio-root .st.has-project .st-people{display:none}}
+@media (max-width:700px){#studio-root .st .st-av-stack .st-av:not(.all){display:none}#studio-root .st .st-av-stack .st-av.more.all{display:inline-grid}}
+/* the stages share the header by what each name needs, not in equal parts: with equal parts the longest name ("03 Direction")
+   ran into its neighbour as soon as anything else took room in the header (the people beside it, a long project title) */
+@media (min-width:1181px){#studio-root .st .st-steps .st-step{flex:1 1 auto}}
+/* The stage head never cuts a step or a view off (9 December 2026: with the Creative Partner open at 1440 wide, Make's steps
+   read "Direction / Word", its views "Board 3 / Rec", and Deliver's Approve/Deliver switch was 8 pixels wide beside the
+   download link). The steps and the views keep the width their words need; when the row is too short for all of it, the
+   actions move to a second line instead of anything being squeezed. A row that fits is one line, as before. */
+@media (min-width:1100px){
+  #studio-root .st .st-stagehead:not(.compact) .st-stagehead-row{flex-wrap:wrap;gap:8px 10px}
+  /* a head that was a few pixels short of one line stays one line (S32: at most 180 px tall at 1366 x 768) */
+  #studio-root .st .st-stagehead:not(.compact) .st-subnav .st-subtab{padding-left:7px!important;padding-right:7px!important}
+  #studio-root .st .st-stagehead:not(.compact) .st-phasesteps{flex:0 0 auto}
+  #studio-root .st .st-stagehead:not(.compact) .st-subnav{flex:0 0 auto;max-width:100%}
+  #studio-root .st .st-stagehead:not(.compact) .st-stagehead-acts{flex:0 1 auto;min-width:0}
+}

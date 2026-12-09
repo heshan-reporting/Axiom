@@ -3834,8 +3834,24 @@ record is unchanged. Used by `stVersionImage` and the composed-export read. Harn
 **No LIKE pattern past D1's 50 bytes (same build; s.69).** D1 refuses a LIKE or GLOB pattern over 50 bytes ("pattern too complex";
 Generate 5 variations failed on it). Compare a key or text prefix with `substr(col, 1, ?) = ?`; cut a search with `likeFit`
 (`arcLike` does). `tests/d1lite.mjs` enforces the limit (`likeMax`). Harness: `tests/d1-like-limit-worker.mjs` (2).
+**Full AI from a plan with no text elements, and Full AI in Client review (build `2026-12-09.studio-p81`, page `?v=r56`;
+`CREATIVE-STUDIO.md` s.70).** Finished production queues a piece whose plan is a full artwork with words but no text layer
+(`stProduction`). A finished creative has no technical validation to pass: what lets it in front of a client is the reading
+back of its painted words and mark (`readiness.production`), in `stReviewable` and in the page's Client review form alike.
+Harness: `tests/studio-express-worker.mjs` X9, `tests/studio-s2-worker.mjs`, `tests/studio-express-browser.mjs` EB7.
 Since page `?v=r54` an Express project also asks Editable or Full AI on the Board once its words are written (s.66.1;
 `tests/studio-express-browser.mjs` EB3).
+Same build, s.70.3 to 70.6: **Editable means live words** (`stEditableFromArtwork` refiles an unpainted artwork version as a
+composition before any render, on `/studio/production`, `/studio/imagery` and a bare render job); **a Full AI creative is
+approved only once read** (`not_painted`, `finished_unverified`; "approve anyway" does not apply to a finished creative);
+**who is here** (D1 `studio_presence`, `GET /studio/here`, 90-second window, the page's 25-second heartbeat, the `People`
+header cluster, and `stStamp` so a colleague's change is read without a reload; ids in the answer are opaque, a scoped tester
+link sees only its clients); `/studio/finished/regenerate` answers `render_in_flight` while that piece is being painted;
+Express wording says Make, Ship and Words (`createWord`, `reviewWord`, `copyWord`). Harness: `tests/studio-here-worker.mjs`,
+`tests/studio-here-browser.mjs`. s.70.7 and 70.8, page only: the stage head wraps its actions instead of clipping a step or a
+view; the Creative Partner's Review is off while a Full AI piece is unpainted; the Board says "being painted" while renders
+run; Client review reads again when the project's stamp moves (a client's comment shows without leaving Ship); an image
+provider that stays down reads "The image provider kept failing" with Retry render, not "The model declined".
 
 Phase 1, the ground:
 
