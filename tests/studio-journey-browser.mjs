@@ -176,8 +176,10 @@ await T.t('3. switching clients leaves nothing of the other client on screen, an
   await page.click(R + '.st-head .st-allp'); await page.waitForSelector(R + '.st-head select');   // S18: the client is chosen in the library header
   await page.selectOption(R + '.st-head select', 'aep');
   await page.waitForFunction(() => /No projects yet for Australian Energy Producers/.test((document.querySelector('#studio-root .st-lib') || {}).textContent || ''));
-  const all = await page.textContent('#studio-root');
+  // p82: Hands Off Our Fuel is a client of its own, so its name is in the client picker; nothing else of it may be on screen
+  const all = await page.evaluate(() => { const c = document.querySelector('#studio-root').cloneNode(true); c.querySelectorAll('select').forEach(x => x.remove()); return c.textContent; });
   ok(all.indexOf(mcaTitle) < 0 && !/Hands Off Our Fuel/.test(all), 'no MCA project, campaign or work on screen');
+  eq(await page.$$eval('#studio-root .st-head select option', els => els.map(o => o.value).filter(v => v === 'mca' || v === 'hoof')), ['mca', 'hoof'], 'the picker lists Hands Off Our Fuel as a client beside MCA');
   ok(!(await page.$(R + '.st-rail')) && !(await page.$(R + '.st-inspector')), 'no rail, inspector or thread from the other client');
   await page.click(R + '.st-first-btn:has-text("A brief or one line")'); await page.waitForSelector(R + '.st-wiz');
   await page.waitForSelector(R + '.st-client-card[aria-checked="true"]'); ok(/Australian Energy Producers/.test(await page.textContent(R + '.st-client-card[aria-checked="true"]')), 'the wizard starts on the client in the context bar');

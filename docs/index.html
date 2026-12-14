@@ -24,29 +24,29 @@
 <script src="release.js?v=r1" defer></script>
 <script src="topics.js?v=r1" defer></script>
 <script src="content.js?v=r3" defer></script>
-<link rel="stylesheet" href="studio-progress.css?v=r56">
-<link rel="stylesheet" href="studio-flow.css?v=r56">
-<link rel="stylesheet" href="studio-skin.css?v=r56">
-<link rel="stylesheet" href="studio-guided.css?v=r56">
-<link rel="stylesheet" href="studio-editor.css?v=r56">
-<link rel="stylesheet" href="studio-shell.css?v=r56">
-<link rel="stylesheet" href="studio-polish.css?v=r56">
-<link rel="stylesheet" href="den.css?v=r56">
+<link rel="stylesheet" href="studio-progress.css?v=r57">
+<link rel="stylesheet" href="studio-flow.css?v=r57">
+<link rel="stylesheet" href="studio-skin.css?v=r57">
+<link rel="stylesheet" href="studio-guided.css?v=r57">
+<link rel="stylesheet" href="studio-editor.css?v=r57">
+<link rel="stylesheet" href="studio-shell.css?v=r57">
+<link rel="stylesheet" href="studio-polish.css?v=r57">
+<link rel="stylesheet" href="den.css?v=r57">
 <link rel="stylesheet" href="den-brief.css?v=r2">
 <link rel="stylesheet" href="den-flags.css?v=r2">
 <link rel="stylesheet" href="den-today.css?v=r4">
 <link rel="stylesheet" href="den-snapshot.css?v=r2">
 <link rel="stylesheet" href="den-desk.css?v=r1">
 <link rel="stylesheet" href="den-tour.css?v=r1">
-<script src="studio-render.js?v=r56" defer></script>
-<script src="studio-progress.js?v=r56" defer></script>
-<script src="studio-merge.js?v=r56" defer></script>
-<script src="studio.js?v=r56" defer></script>
-<script src="studio-guided.js?v=r56" defer></script>
-<script src="studio-editor.js?v=r56" defer></script>
-<script src="studio-canvas.js?v=r56" defer></script>
-<script src="studio-style.js?v=r56" defer></script>
-<script src="studio-brandmem.js?v=r56" defer></script>
+<script src="studio-render.js?v=r57" defer></script>
+<script src="studio-progress.js?v=r57" defer></script>
+<script src="studio-merge.js?v=r57" defer></script>
+<script src="studio.js?v=r57" defer></script>
+<script src="studio-guided.js?v=r57" defer></script>
+<script src="studio-editor.js?v=r57" defer></script>
+<script src="studio-canvas.js?v=r57" defer></script>
+<script src="studio-style.js?v=r57" defer></script>
+<script src="studio-brandmem.js?v=r57" defer></script>
 <script src="sources.js?v=r3" defer></script>
 <script src="den-flags.js?v=r3" defer></script>
 <script src="den-today.js?v=r4" defer></script>
@@ -5734,22 +5734,31 @@ function kiosk(on){
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('kiosk'))kiosk(false);});
 
 /* ═══════════════════ CLIENT CENTRAL ═══════════════════ */
-const CC_SEED_V=3;
+const CC_SEED_V=4;   // 4: Hands Off Our Fuel is its own client (p82)
 const CC_SEED=[{
   id:'mca',name:'Minerals Council of Australia',short:'MCA',accent:'#F0A64B',accent2:'#E9642A',
   desc:'National peak body for the Australian minerals industry (minerals.org.au). Champions mining’s contribution to jobs, regional communities, exports and tax & royalties; advocates on critical minerals, competitive policy and efficient approvals; and rebuts activist campaigns on resources and tax policy.',
-  brief:'You write for the Minerals Council of Australia (MCA), Australia’s peak minerals-industry body. Voice: confident, factual, plain-spoken, pro-industry and pro-regional — never shrill. Core themes: mining underpins Australian prosperity — jobs, higher regional wages, exports, and the tax & royalties the sector pays; Australia should be the critical-minerals “supplier of choice” (rare earths, the $1.2b strategic reserve, the Australia–EU FTA) with stable policy, timely approvals and downstream processing. On Fuel Tax Credits: they are NOT a subsidy — they refund fuel excise (a road-user tax) on fuel used OFF public roads, and they support jobs across farming, mining, tourism, freight, seafood and forestry. IMPORTANT sensitivity: critics dismiss the fuel campaign as “a mining lobby in a farmer’s hat,” so lead with the broad coalition of everyday industries — farmers, fishers, truckies, tradies — not mining alone, and stay measured and fact-led. Never fabricate figures or quotes; if a number is not supplied, speak in general terms. Australian English.',
+  brief:'You write for the Minerals Council of Australia (MCA), Australia’s peak minerals-industry body. Voice: confident, factual, plain-spoken, pro-industry and pro-regional — never shrill. Core themes: mining underpins Australian prosperity — jobs, higher regional wages, exports, and the tax & royalties the sector pays; Australia should be the critical-minerals “supplier of choice” (rare earths, the $1.2b strategic reserve, the Australia–EU FTA) with stable policy, timely approvals and downstream processing. Never fabricate figures or quotes; if a number is not supplied, speak in general terms. Australian English.',
   keywords:['minerals council','mca','mining tax','fuel tax credit','fuel tax credits','diesel rebate','diesel fuel rebate','fuel tax','fuel excise','mining royalties','royalties','resources sector','resources tax','critical minerals','rare earths','strategic reserve','mining jobs','regional australia','mining approvals','mining investment','iron ore','coal','mining industry','minerals week'],
   campaigns:[
-    {name:'Hands Off Our Fuel (HOOF)',url:'handsoffourfuel.com.au',tagline:'A coalition of regional industries protecting Fuel Tax Credits — not a subsidy, but a fair refund of road tax on fuel used off the road.',
-     messages:['Fuel Tax Credits are not a subsidy — they refund a road-user tax on fuel that is never used on public roads.','They support jobs across farming, mining, tourism, freight, seafood and forestry.','A cut would hit real regional businesses and family livelihoods first.','Regional Australia is standing together — farmers, fishers, truckies and tradies.','Don’t stay quiet — sign the petition: Hands Off Our Fuel.'],
-     keywords:['fuel tax credit','fuel tax credits','diesel rebate','diesel fuel rebate','fuel tax','fuel excise','hands off our fuel']},
     {name:'That’s Mining',url:'thatsmining.com.au',tagline:'Setting the record straight on mining’s real contribution — tax & royalties, jobs and supply chains.',
      messages:['Mining pays billions in tax and royalties every year.','Mining supports hundreds of thousands of jobs and whole regional supply chains.','Australia’s prosperity and living standards are built on resources.','Get the facts — that’s mining.'],
      keywords:['thats mining','mining tax','royalties','mining jobs','supply chain','resources']},
     {name:'Critical Minerals',url:'minerals.org.au',tagline:'Australia as the critical-minerals supplier of choice — investment, stable policy, timely approvals and downstream processing.',
      messages:['Australia can be the world’s trusted critical-minerals supplier of choice.','Rare earths and a national strategic reserve strengthen sovereignty and supply chains.','The Australia–EU FTA boosts investment confidence and market access.','Stable policy, timely approvals and downstream processing secure the next generation of mines and jobs.'],
      keywords:['critical minerals','rare earths','strategic reserve','supply chain','eu fta','approvals','downstream processing','antimony','gallium']}
+  ]
+},{
+  /* p82 (14 Dec 2026): Hands Off Our Fuel is a client of its own, no longer a campaign inside MCA. Its own mark, memory, Slack and sheet;
+     the MCA name and logo never go on its work. The worker moves the Studio's projects and memory across (POST /brand/split). */
+  id:'hoof',name:'Hands Off Our Fuel',short:'HOOF',accent:'#2BB3A3',accent2:'#1B7F74',
+  desc:'A coalition of regional industries (the Fuel Tax Credit Alliance) protecting Fuel Tax Credits (handsoffourfuel.com.au): not a subsidy, but a fair refund of road tax on fuel used off the road.',
+  brief:'You write for Hands Off Our Fuel, a coalition of regional industries protecting Fuel Tax Credits. Voice: plain, regional, measured and fact-led — the language a farmer would use, never shrill. Core themes: Fuel Tax Credits are NOT a subsidy — they refund fuel excise (a road-user tax) on fuel used OFF public roads, and they support jobs across farming, mining, tourism, freight, seafood and forestry; a cut would hit real regional businesses and family livelihoods first. IMPORTANT sensitivity: critics dismiss the campaign as “a mining lobby in a farmer’s hat,” so lead with the broad coalition of everyday industries — farmers, fishers, truckies, tradies — not one industry alone. Never fabricate figures or quotes; if a number is not supplied, speak in general terms. Australian English.',
+  keywords:['hands off our fuel','fuel tax credit','fuel tax credits','fuel tax credit alliance','diesel rebate','diesel fuel rebate','fuel excise'],
+  campaigns:[
+    {name:'Hands Off Our Fuel (HOOF)',url:'handsoffourfuel.com.au',tagline:'A coalition of regional industries protecting Fuel Tax Credits — not a subsidy, but a fair refund of road tax on fuel used off the road.',
+     messages:['Fuel Tax Credits are not a subsidy — they refund a road-user tax on fuel that is never used on public roads.','They support jobs across farming, mining, tourism, freight, seafood and forestry.','A cut would hit real regional businesses and family livelihoods first.','Regional Australia is standing together — farmers, fishers, truckies and tradies.','Don’t stay quiet — sign the petition: Hands Off Our Fuel.'],
+     keywords:['fuel tax credit','fuel tax credits','diesel rebate','diesel fuel rebate','fuel tax','fuel excise','hands off our fuel']}
   ]
 },{
   id:'aep',name:'Australian Energy Producers',short:'AEP',accent:'#4FC3D9',accent2:'#2F8FB8',

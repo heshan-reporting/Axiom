@@ -28,35 +28,35 @@
   "sha": "2267fae92750fd0a"
  },
  "studio-progress.css": {
-  "v": "r56",
+  "v": "r57",
   "sha": "2233de4911ce0476"
  },
  "studio-flow.css": {
-  "v": "r56",
+  "v": "r57",
   "sha": "7a136471f27d13ff"
  },
  "studio-skin.css": {
-  "v": "r56",
+  "v": "r57",
   "sha": "3c5e2a4850aa9546"
  },
  "studio-guided.css": {
-  "v": "r56",
+  "v": "r57",
   "sha": "8c4faac1dbd9c21a"
  },
  "studio-editor.css": {
-  "v": "r56",
+  "v": "r57",
   "sha": "166b14da769a65e7"
  },
  "studio-shell.css": {
-  "v": "r56",
-  "sha": "411490833806875f"
+  "v": "r57",
+  "sha": "31fcc0116bc04070"
  },
  "studio-polish.css": {
-  "v": "r56",
+  "v": "r57",
   "sha": "37ba84a9f394526b"
  },
  "den.css": {
-  "v": "r56",
+  "v": "r57",
   "sha": "914f9ffeb8db95f0"
  },
  "den-brief.css": {
@@ -84,39 +84,39 @@
   "sha": "33d8c2039649c576"
  },
  "studio-render.js": {
-  "v": "r56",
+  "v": "r57",
   "sha": "b170c30a0e86114f"
  },
  "studio-progress.js": {
-  "v": "r56",
+  "v": "r57",
   "sha": "8a53708d07bf2da4"
  },
  "studio-merge.js": {
-  "v": "r56",
+  "v": "r57",
   "sha": "09ca57ede41b3e5b"
  },
  "studio.js": {
-  "v": "r56",
-  "sha": "b734eb02d05b5a7a"
+  "v": "r57",
+  "sha": "3f90f61bccd7c679"
  },
  "studio-guided.js": {
-  "v": "r56",
+  "v": "r57",
   "sha": "205522babfe5de6f"
  },
  "studio-editor.js": {
-  "v": "r56",
+  "v": "r57",
   "sha": "93a243db73e894dd"
  },
  "studio-canvas.js": {
-  "v": "r56",
+  "v": "r57",
   "sha": "5e533c406797a094"
  },
  "studio-style.js": {
-  "v": "r56",
+  "v": "r57",
   "sha": "0941cfccf9bc119f"
  },
  "studio-brandmem.js": {
-  "v": "r56",
+  "v": "r57",
   "sha": "c2fdd7cec9c075a4"
  },
  "sources.js": {

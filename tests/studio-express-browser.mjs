@@ -189,7 +189,9 @@ await T.t('EB7 Client review takes a Full AI creative once its painted words and
   eq(v.mode, 'finished'); ok(v.image && v.image.key, 'the painting landed'); eq([a.readiness.technical, a.readiness.production], ['not_applicable', false]);
   await openForm(); ok(await row().locator('input').isDisabled(), 'not read back: it cannot be chosen');
   const t1 = await row().textContent(); ok(/painted words and mark not read back yet/.test(t1) && /Review in the Creative Partner/.test(t1) && !/so the Studio measures it/.test(t1), t1);
-  ok(await page.locator(form + 'button:has-text("Create the link")').isDisabled(), 'and no link can be made of nothing');
+  // p82: the form opens with the ready pieces ticked; with none ticked there is nothing to make a link of
+  const untick = async () => { const on = page.locator(form + 'label.st-share-pick input:checked'); while (await on.count()) await on.first().uncheck(); };
+  await untick(); ok(await page.locator(form + 'button:has-text("Create the link")').isDisabled(), 'and no link can be made of nothing');
   // Ship speaks this build's language: an Express project has no Create or Design stage to send anyone to
   { const said = (await page.$eval('#studio-root', el => el.innerText + ' ' + [...el.querySelectorAll('[title]')].map(x => x.getAttribute('title')).join(' '))).replace(/\s+/g, ' '); ok(/press Review/.test(said) && /in Make/.test(said), 'the reading is asked for where it happens: ' + (said.match(/.{0,90}read back.{0,170}/g) || []).join(' ~ ').slice(0, 900)); ok(!/in Create|in Design|open it in Review/.test(said), 'no Detailed-build stage is named: ' + (said.match(/.{0,80}(in Create|in Design|open it in Review).{0,40}/) || [''])[0]); }
   // read back: the piece can be chosen and the link is made
@@ -197,7 +199,7 @@ await T.t('EB7 Client review takes a Full AI creative once its painted words and
   const ij = await api('POST', '/studio/job', { project: PID, asset: b.id, stage: 'inspect', input: { asset: b.id, composed: false } }); const done = await step(ij.job.id); eq(done.state, 'done', done.error);
   a = (await api('GET', '/studio/get?id=' + PID)).assets.find(x => x.id === b.id); eq(a.readiness.production, true, JSON.stringify(a.readiness.baked));
   await openForm(); ok(!(await row().locator('input').isDisabled()), 'read back: it can be chosen'); ok(!/not read back|not validated|not generated/.test(await row().textContent()), await row().textContent());
-  await row().locator('input').check(); await page.click(form + 'button:has-text("Create the link")');
+  ok(await row().locator('input').isChecked(), 'p82: a ready piece is ticked when the form opens'); await untick(); await row().locator('input').check(); await page.click(form + 'button:has-text("Create the link")');
   await page.waitForSelector(R + '.st-offer-box[aria-label="New review link"] input[aria-label="Review link"]', { timeout: 15000 });
   const link = await page.inputValue(R + '.st-offer-box[aria-label="New review link"] input[aria-label="Review link"]'); REVIEW_LINK = link; ok(/review\.html/.test(link), 'the link is shown once: ' + link.slice(0, 60));
   const sh = (await api('GET', '/studio/shares?project=' + PID)).shares; eq(sh.length, 1); eq(sh[0].assets, [b.id], 'the link holds the Full AI piece');

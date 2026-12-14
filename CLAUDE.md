@@ -3852,6 +3852,39 @@ Express wording says Make, Ship and Words (`createWord`, `reviewWord`, `copyWord
 view; the Creative Partner's Review is off while a Full AI piece is unpainted; the Board says "being painted" while renders
 run; Client review reads again when the project's stamp moves (a client's comment shows without leaving Ship); an image
 provider that stays down reads "The image provider kept failing" with Retry render, not "The model declined".
+**Client review tells the team: Slack, the client's Google Sheet, and a one-press share (build `2026-12-14.studio-p82`, page
+`?v=r57`; `CREATIVE-STUDIO.md` s.71).** A client's comment, change request or approval through a review link is sent to Slack
+(`stReviewTell`) and the project's columns are written into the client's own Google Sheet in the content-calendar format
+(`stSheetPayload`, `stSheetSync`, labels `ST_SHEET_ROWS`), both after the answer (`ctx.waitUntil`): neither can slow or fail
+what the client did, and a failure is a `notify_failed` line in the thread. Nothing is sent until connected: Slack only to a
+hook connected for the Studio (KV `slack_webhooks` key `studio:<ns>` or `studio`, or env `STUDIO_SLACK_WEBHOOK`), never the
+Den's channels; the sheet through an Apps Script web app bound to that client's spreadsheet (KV `studio_sheets`, optional
+shared key `STUDIO_SHEET_KEY` = script property `STUDIO_KEY`; source `tools/studio-sheet.gs`). Staff connect both in Client
+review (`GET/POST /studio/connections`, `POST /studio/connections/test`; a guest link gets `staff_only`; an address is checked
+by host, kept without a TTL and never returned). `POST /studio/sheet/sync` writes now; `/studio/shares` also answers
+`connections` and `sheet` (last write). The sheet is one-way: the Studio never reads it, and never writes its `Status` or
+`Link:` rows. A test project is marked `[TEST]` / tab `TEST ...` (`STUDIO_NOTIFY_TESTS=0` silences them). `/review/get?peek=1`
+is the team's preview: not counted as an opening. Page: `ReviewView` opens with the ready pieces ticked, the made link comes
+with a message, an email and a preview, each shared piece says where it stands (`clientStanding`), and a link
+`#v=studio&sn=<ns>&sp=<project>[&sa=<piece>]` opens the project at Client review (`LINKED`). `docs/review.html` has a summary
+line, "sent to the agency" confirmations and a preview mode (`&p=1`) that cannot reply. Harness:
+`tests/studio-clientnotify-worker.mjs` (9), `tests/studio-sheet-script-test.mjs` (4), `tests/studio-share-browser.mjs` (7).
+
+**Hands Off Our Fuel is its own client; no wind turbines; Client review as one guided round (same build, p82;
+`CREATIVE-STUDIO.md` s.71.5 and s.72).** `POST /brand/split {from, campaign, to, ...}` (`brSplit`; staff with a full key; a dry
+run until `{confirm:true, reason}`) makes a campaign a client of its own: the campaign's wordmark becomes the new client's logo
+and the first client's logo, name, voice and rules are never copied; projects move with their versions' mark addresses
+rewritten (`stSplitLayout`) and a design approval re-signed when only the address changed; the campaign's items, its rules and
+client-wide rules that name it move, a rule named in `carry` is copied, the rest stay; safe to run again (`splitFrom` on the new
+kit). The Mind's documents, the Den's desks and the Newsroom's topics are not touched. Owner's tools:
+`tools/studio-split.py` and `tools/studio-teach.py` (a rule through `/brand/teach`, `--list` shows what is in force).
+`CC_SEED_V=4` lists `hoof` as a client and takes the campaign out of MCA; the page goes live before the split runs. The
+wind-turbine rule is an ordinary memory rule (task `any`), so it is in the planner, the inspection and all three image prompts.
+`ReviewView` now has a four-step track (`reviewRound`), a composer with a tile per piece (`PieceTile`), plain terms and a
+sentence saying what the client gets, a history per shared piece, cards for Slack and the sheet, and link rows; the aria-labels
+the suites use are unchanged. `docs/review.html` has a progress bar, counts, a head per piece and 44px replies. Harness:
+`tests/studio-clientsplit-worker.mjs` (6), `tests/studio-imagery-rule-worker.mjs` (4); `tests/studio-express-browser.mjs` EB7
+unticks the pre-ticked form before it asserts that nothing makes no link.
 
 Phase 1, the ground:
 

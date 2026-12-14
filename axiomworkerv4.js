@@ -3951,6 +3951,7 @@ async function brandSave(env, ns, body, who) {
     // approved variants of the client logo (a white one for dark grounds...), each under its own immutable key; the measured ink
     // is derived from the file (brMarkInks) and never stored here
     logoVariants: Array.isArray(cur.logoVariants) && cur.logoVariants.length ? cur.logoVariants.map(x => ({ variant: x.variant, v: x.v, key: x.key, mime: x.mime, tone: x.tone, at: x.at, by: x.by, history: x.history })) : undefined, logoDefault: cur.logoDefault || undefined,
+    splitFrom: cur.splitFrom || undefined,   // p82: a client made from another client's campaign keeps the record of where it came from (brSplit)
   }, kitStructured(body, cur));
   (kit.campaigns || []).forEach(c => { delete c.wordmarkInk; (c.wordmarks || []).forEach(x => { delete x.ink; }); });
   if (body.logoB64 && kitSlug(body.logoVariant || '')) {
@@ -14358,7 +14359,7 @@ async function briefCron(env) {
 // ==============================================================================
 // S20: a locked layer may change only these without an explicit unlock: its name in the layers list (what the artwork shows is not touched)
 const ST_LOCK_FREE = ['name', 'renamed', 'locked'];
-const AXIOM_BUILD = '2026-12-09.studio-p81';
+const AXIOM_BUILD = '2026-12-14.studio-p82';
 // the source revision this module was uploaded from: tools/deploy-worker.sh writes the git revision here in the copy it uploads
 // (the file in the repository always says 'dev'). Reported on the key-gated status routes only.
 const AXIOM_REV = 'dev';
@@ -18469,6 +18470,9 @@ async function ensureReview(env) {
     env.MIND_DB.prepare('CREATE TABLE IF NOT EXISTS studio_review(id TEXT PRIMARY KEY, share TEXT, project TEXT, asset TEXT, version TEXT, kind TEXT, text TEXT, x REAL, y REAL, author TEXT, status TEXT, resolved_version TEXT, resolved_by TEXT, resolved_note TEXT, created INTEGER, updated INTEGER)'),
     env.MIND_DB.prepare('CREATE INDEX IF NOT EXISTS studio_review_p ON studio_review(project, created)'),
     env.MIND_DB.prepare('CREATE INDEX IF NOT EXISTS studio_review_a ON studio_review(asset, created)'),
+    // p82: the version a client was first shown (the calendar's "Post Copy - Suggestion"), and the last write to the client's sheet
+    env.MIND_DB.prepare('CREATE TABLE IF NOT EXISTS studio_sheet_first(asset TEXT PRIMARY KEY, project TEXT, version TEXT, at INTEGER)'),
+    env.MIND_DB.prepare('CREATE TABLE IF NOT EXISTS studio_sheet_sync(project TEXT PRIMARY KEY, at INTEGER, ok INTEGER, detail TEXT, url TEXT, sig TEXT)'),
   ]);
   REVIEW_READY = true; return true;
 }
@@ -18510,6 +18514,8 @@ async function stShareCreate(env, p, body, who) {
   const token = stToken(); const id = stId('sh'); const now = Date.now();
   await env.MIND_DB.prepare('INSERT INTO studio_shares(id,project,ns,token_hash,label,assets,allow_approve,expires,revoked,created_by,created,last_seen,views) VALUES(?,?,?,?,?,?,?,?,0,?,?,0,0)').bind(id, p.id, p.ns, await stSha256Hex(token), stStr(body.label || 'Client review', 120), JSON.stringify(want), body.allowApprove ? 1 : 0, days ? now + days * 86400000 : 0, stStr(who, 40), now).run();
   await stEvent(env, p.id, 'share', { text: 'Shared ' + want.length + ' asset' + (want.length === 1 ? '' : 's') + ' for client review ("' + stStr(body.label || 'Client review', 80) + '"' + ', expires in ' + days + ' day' + (days === 1 ? '' : 's') + (body.allowApprove ? ', the client may approve' : ', comments only') + '). The link was shown once; only its hash is kept.', share: id, assets: want }, who);
+  // p82: the version each piece is first shown at is the calendar sheet's "Post Copy - Suggestion"; kept whether or not a sheet is connected yet
+  for (const aid of want) { const pair = await stAsset(env, aid); if (pair && pair.asset.current) await env.MIND_DB.prepare('INSERT OR IGNORE INTO studio_sheet_first(asset,project,version,at) VALUES(?,?,?,?)').bind(aid, p.id, pair.asset.current, now).run(); }
   const row = await env.MIND_DB.prepare('SELECT * FROM studio_shares WHERE id=?').bind(id).first();
   return { ok: true, share: stShareView(row), token, note: 'Copy the link now: it is not shown again. Revoke it at any time.' };
 }
@@ -18585,6 +18591,133 @@ async function stReviewResolve(env, p, body, who) {
   await env.MIND_DB.prepare('UPDATE studio_review SET status=?, resolved_version=?, resolved_by=?, resolved_note=?, updated=? WHERE id=?').bind('resolved', body.decision === 'wontfix' ? '' : stClean(body.version, 24), stStr(who, 40), note || (body.decision === 'wontfix' ? '' : 'addressed'), Date.now(), r.id).run();
   await stEvent(env, p.id, 'review_resolved', { text: 'Client comment resolved' + (body.decision === 'wontfix' ? ' without a change: ' + note : ' by version ' + stClean(body.version, 24) + (note ? ': ' + note : '')) + '.', review: r.id, asset: r.asset }, who);
   return { ok: true, review: stReviewRow(await env.MIND_DB.prepare('SELECT * FROM studio_review WHERE id=?').bind(r.id).first()) };
+}
+// -- Client review tells the team (build studio-p82) ------------------------------------------------------
+// What a client does on a review link - a comment, a change request, an approval - is posted to the agency's Slack and
+// written into a Google Sheet laid out as the agency's content calendar (one column a piece; a row for the copy first shown,
+// the client's decision on it, the changes asked for, the updated copy and its decision, the imagery and its decision).
+// Both are off until connected, per client, by a member of staff: a Slack incoming webhook (KV slack_webhooks, key
+// "studio:<ns>", or "studio" for every client) and the web-app address of the sheet's Apps Script (KV studio_sheets, by
+// client; tools/studio-sheet.gs is that script). An address is a secret: it is checked to be Slack's or Apps Script's own
+// host before it is kept, and no answer ever gives it back. Neither can fail a client's reply: both run after the answer.
+const ST_SITE = 'https://heshan-reporting.github.io/Axiom/';
+const ST_SHEET_ROWS = ['Creative', 'Status', 'Platform', 'Post Copy - Suggestion', 'Link:', 'Copy approved/Not approved - Client:', 'Suggested changes if not approved - Client:', 'Updated Copy - Curious Minds:', 'Content Link',
+  'Updated copy approved/Not approved - Client:', 'Imagery - Curious Minds', 'Imagery approved/Not approved - Client:', 'Comments or Suggested changes if not approved - Client:', 'Studio reference'];
+const ST_SLACK_RX = /^https:\/\/hooks\.slack\.com\/(?:services|triggers)\/[A-Za-z0-9/_-]{8,200}$/;
+const ST_SHEET_RX = /^https:\/\/script\.google\.com\/(?:a\/macros\/[a-z0-9.-]{3,80}|macros)\/s\/[A-Za-z0-9_-]{8,200}\/exec$/;
+const stSlackEsc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function stStudioLink(env, p, assetId) { return String((env && env.AXIOM_SITE) || ST_SITE).replace(/#.*$/, '') + '#v=studio&sn=' + encodeURIComponent(p.ns) + '&sp=' + encodeURIComponent(p.id) + (assetId ? '&sa=' + encodeURIComponent(assetId) : ''); }
+async function stHooks(env) {
+  const j = async k => { try { const o = JSON.parse((await kvGet(env.AXIOM_KV, k)) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
+  return { slack: await j('slack_webhooks'), sheet: await j('studio_sheets') };
+}
+/** The Slack address client replies go to: this client's own, else the Studio's one for every client. Never the Den's alert channels. */
+function stSlackHook(env, hooks, ns) { const u = hooks['studio:' + axNsBase(ns)] || hooks.studio || (env && env.STUDIO_SLACK_WEBHOOK) || ''; return ST_SLACK_RX.test(u) ? u : ''; }
+function stSheetHook(hooks, ns) { const u = hooks[axNsBase(ns)] || ''; return ST_SHEET_RX.test(u) ? u : ''; }
+async function stConnections(env, ns) { const h = await stHooks(env); return { slack: !!stSlackHook(env, h.slack, ns), sheet: !!stSheetHook(h.sheet, ns) }; }
+async function stConnectionsSet(env, ns, body) {
+  if (!env.AXIOM_KV) return { error: 'kv_unbound', status: 501 };
+  const b = axNsBase(ns); const h = await stHooks(env); const has = k => Object.prototype.hasOwnProperty.call(body, k);
+  if (has('slack')) { const u = String(body.slack || '').trim(); if (u && !ST_SLACK_RX.test(u)) return { error: 'bad_slack_address', status: 400, detail: 'Paste a Slack incoming webhook: it starts https://hooks.slack.com/services/.' };
+    if (u) h.slack['studio:' + b] = u; else delete h.slack['studio:' + b]; await env.AXIOM_KV.put('slack_webhooks', JSON.stringify(h.slack)); }
+  if (has('sheet')) { const u = String(body.sheet || '').trim(); if (u && !ST_SHEET_RX.test(u)) return { error: 'bad_sheet_address', status: 400, detail: 'Paste the web-app address of the sheet\'s Apps Script: it starts https://script.google.com/macros/s/ and ends /exec. The sheet\'s own address is not it.' };
+    if (u) h.sheet[b] = u; else delete h.sheet[b]; await env.AXIOM_KV.put('studio_sheets', JSON.stringify(h.sheet)); }
+  return Object.assign({ ok: true, ns: b }, await stConnections(env, ns));
+}
+async function stSlackSend(url, text) { try { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }), signal: abortAfter(10000) }); return r.ok; } catch (e) { return false; } }
+const stTellsTests = env => String((env && env.STUDIO_NOTIFY_TESTS) || '1') !== '0';
+/** One Slack message for one client reply. Returns 'off' (not connected), 'sent' or 'failed' (recorded on the thread). */
+async function stReviewTell(env, p, share, row) {
+  const url = stSlackHook(env, (await stHooks(env)).slack, p.ns); const test = stIsTest(env, p);
+  if (!url || (test && !stTellsTests(env))) return 'off';
+  const pair = await stAsset(env, row.asset); if (!pair) return 'off'; const a = pair.asset;
+  const vs = (await env.MIND_DB.prepare('SELECT id FROM studio_versions WHERE asset=? ORDER BY created, rowid').bind(a.id).all()).results || []; const n = vs.findIndex(x => x.id === row.version) + 1;
+  const kit = (await brandKit(env, p.ns)) || {}; const ch = (ST_CHANNELS[a.channel] || {}).label || a.channel || '';
+  const head = row.kind === 'approve' ? ':white_check_mark: *Approved*' : row.kind === 'changes' ? ':pencil2: *Changes requested*' : ':speech_balloon: *Comment*';
+  const text = [(test ? '[TEST] ' : '') + head + ' by ' + stSlackEsc(row.author || 'Client reviewer') + ' (name as given) - ' + stSlackEsc(kit.name || p.ns) + ': ' + stSlackEsc(p.title),
+    '*' + stSlackEsc(a.title) + '* (' + stSlackEsc([ch, a.format].filter(Boolean).join(' ')) + ', version ' + (n || '?') + ') on the review link "' + stSlackEsc(share.label || 'Client review') + '"' + (row.x != null && row.y != null ? ', pinned to a point on the image' : ''),
+    row.text ? '> ' + stSlackEsc(String(row.text).slice(0, 1500)).replace(/\n/g, '\n> ') : '',
+    '<' + stStudioLink(env, p, a.id) + '|Open in the Creative Studio>'].filter(Boolean).join('\n');
+  const sent = await stSlackSend(url, text);
+  if (!sent) await stEvent(env, p.id, 'notify_failed', { text: 'Slack was not told about this client reply on ' + a.title + ': the webhook did not accept the message. The reply itself is kept here.', review: row.id, asset: a.id }, 'studio');
+  return sent ? 'sent' : 'failed';
+}
+/** The calendar's columns for this project: every piece ever shared, in the project's order. Built fresh each time. */
+async function stSheetPayload(env, p) {
+  await ensureReview(env);
+  const kit = (await brandKit(env, p.ns)) || {}; const test = stIsTest(env, p); const camp = (kit.campaigns || []).find(c => c.id === p.campaign);
+  const ids = new Set(); ((await env.MIND_DB.prepare('SELECT assets FROM studio_shares WHERE project=?').bind(p.id).all()).results || []).forEach(s => pjs(s.assets, []).forEach(id => ids.add(id)));
+  const assets = ((await env.MIND_DB.prepare('SELECT * FROM studio_assets WHERE project=? ORDER BY created').bind(p.id).all()).results || []).map(stAssetRow).filter(a => ids.has(a.id));
+  const day = ts => { try { return new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', day: 'numeric', month: 'short' }).format(new Date(ts)); } catch (e) { return ''; } };
+  const words = c => { c = c || {}; return [c.caption, c.headline ? 'Headline: ' + c.headline : '', c.support ? 'Supporting line: ' + c.support : '', c.cta ? 'Call to action: ' + c.cta : ''].filter(Boolean).join('\n\n'); };
+  const pieces = [];
+  for (const a of assets) {
+    const vs = ((await env.MIND_DB.prepare('SELECT * FROM studio_versions WHERE asset=? ORDER BY created, rowid').bind(a.id).all()).results || []).map(stVersionRow); if (!vs.length) continue;
+    const n = id => vs.findIndex(x => x.id === id) + 1; const cur = vs.find(x => x.id === a.current) || vs[vs.length - 1];
+    const rows = ((await env.MIND_DB.prepare('SELECT * FROM studio_review WHERE asset=? ORDER BY created').bind(a.id).all()).results || []).map(stReviewRow);
+    const fr = await env.MIND_DB.prepare('SELECT version FROM studio_sheet_first WHERE asset=?').bind(a.id).first();
+    // the version the client was first shown: recorded when the piece was first shared; for a link older than this build, the first one they answered
+    const first = (fr && vs.find(x => x.id === fr.version)) || vs.find(x => rows.some(r => r.version === x.id)) || cur;
+    const dec = v => { const d = rows.filter(r => r.version === v.id && (r.kind === 'approve' || r.kind === 'changes')).pop(); return d ? (d.kind === 'approve' ? 'APPROVED' : 'NOT APPROVED') : 'PENDING APPROVAL'; };
+    const said = list => list.filter(r => r.kind !== 'approve' || r.text).map(r => (r.author || 'Client reviewer') + ', ' + day(r.created) + ' (v' + n(r.version) + (r.kind === 'changes' ? ', change requested' : r.kind === 'approve' ? ', approved' : '') + '): ' + r.text
+      + (r.kind !== 'approve' && r.status === 'resolved' ? ' [' + (r.resolvedVersion ? 'addressed in v' + n(r.resolvedVersion) : 'answered') + (r.resolvedNote && r.resolvedNote !== 'addressed' ? ': ' + r.resolvedNote : '') + ']' : '')).join('\n');
+    const moved = cur.id !== first.id; const copyOnly = cur.mode === 'copy'; const st = cur.layout && cur.layout.stage;
+    pieces.push({ id: a.id, cells: {
+      'Creative': a.title, 'Platform': [(ST_CHANNELS[a.channel] || {}).label || a.channel || '', a.format].filter(Boolean).join(' '),
+      'Post Copy - Suggestion': words(first.copy), 'Copy approved/Not approved - Client:': dec(first), 'Suggested changes if not approved - Client:': said(rows.filter(r => r.version === first.id)),
+      'Updated Copy - Curious Minds:': moved ? (words(cur.copy) === words(first.copy) ? '(the copy is unchanged in version ' + n(cur.id) + ')' : words(cur.copy)) : '', 'Content Link': stStudioLink(env, p, a.id),
+      'Updated copy approved/Not approved - Client:': moved ? dec(cur) : '',
+      'Imagery - Curious Minds': copyOnly ? 'Copy only: no imagery' : 'Version ' + n(cur.id) + (st ? ', ' + st.w + ' x ' + st.h + ' px' : '') + (cur.mode === 'finished' ? ', Full AI' : '') + '. Seen on the review link.',
+      'Imagery approved/Not approved - Client:': copyOnly ? '' : dec(cur),
+      'Comments or Suggested changes if not approved - Client:': said(rows.filter(r => r.version !== first.id)), 'Studio reference': a.id } });
+  }
+  const tab = ((test ? 'TEST ' : '') + String(p.title || p.id)).replace(/[\[\]*?/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || p.id;
+  return { v: 1, key: String(env.STUDIO_SHEET_KEY || ''), at: Date.now(), project: { id: p.id, title: p.title, ns: p.ns, client: kit.name || p.ns, campaign: camp ? camp.name || camp.id : '', test }, tab,
+    heading: (kit.name || p.ns) + '_' + p.title, labels: ST_SHEET_ROWS, pieces };
+}
+const stSheetView = r => (r ? { at: r.at || 0, ok: !!r.ok, detail: r.detail || '', url: r.url || '' } : null);
+/** Write the project's columns into the client's sheet. Answers {ok, sheet}, or why not; the outcome is kept for the links list. */
+async function stSheetSync(env, p) {
+  await ensureReview(env);
+  const url = stSheetHook((await stHooks(env)).sheet, p.ns);
+  if (!url) return { error: 'sheet_not_connected', status: 409, detail: 'No Google Sheet is connected for this client. A member of staff connects one under Client review, Connections.' };
+  if (stIsTest(env, p) && !stTellsTests(env)) return { ok: true, skipped: 'test projects are not written to the sheet' };
+  const sig = await stSheetSig(env, p); let out;
+  try {
+    const body = await stSheetPayload(env, p);
+    if (!body.pieces.length) return { ok: true, skipped: 'nothing has been shared yet' };
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'follow', signal: abortAfter(25000) });
+    const t = await r.text(); let d = null; try { d = JSON.parse(t); } catch (e) {}
+    if (r.ok && d && d.ok) out = { ok: true, url: /^https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]+/.test(String(d.url || '')) ? String(d.url).slice(0, 300) : '', detail: body.pieces.length + ' piece' + (body.pieces.length === 1 ? '' : 's') + ' written' };
+    else out = { ok: false, detail: d && d.error ? 'The sheet\'s Apps Script refused the write: ' + stStr(d.error, 200) : 'The sheet\'s Apps Script did not answer as expected (HTTP ' + r.status + '). Check it is deployed as a web app that Anyone can reach, and that the address kept here is the one ending /exec.' };
+  } catch (e) { out = { ok: false, detail: 'The sheet\'s Apps Script could not be reached: ' + stStr((e && e.message) || e, 160) }; }
+  const prev = await env.MIND_DB.prepare('SELECT ok FROM studio_sheet_sync WHERE project=?').bind(p.id).first();
+  await env.MIND_DB.prepare('INSERT OR REPLACE INTO studio_sheet_sync(project,at,ok,detail,url,sig) VALUES(?,?,?,?,?,?)').bind(p.id, Date.now(), out.ok ? 1 : 0, out.detail || '', out.url || '', sig).run();
+  if (!out.ok && (!prev || prev.ok)) await stEvent(env, p.id, 'notify_failed', { text: 'The client\'s Google Sheet was not updated. ' + out.detail }, 'studio');
+  const sheet = stSheetView(await env.MIND_DB.prepare('SELECT * FROM studio_sheet_sync WHERE project=?').bind(p.id).first());
+  return out.ok ? { ok: true, sheet } : { error: 'sheet_not_written', status: 502, detail: out.detail, sheet };
+}
+/** What the sheet shows depends on: the project's revision and how many client replies there are. */
+async function stSheetSig(env, p) { const c = await env.MIND_DB.prepare('SELECT COUNT(*) AS n, MAX(updated) AS u FROM studio_review WHERE project=?').bind(p.id).first(); const f = await env.MIND_DB.prepare('SELECT revision FROM studio_projects WHERE id=?').bind(p.id).first(); return ((f && f.revision) || 0) + ':' + ((c && c.n) || 0) + ':' + ((c && c.u) || 0); }
+/** The client opened the link: bring the sheet up to date if anything moved since it was last written (a new version, say). */
+async function stSheetFresh(env, p) {
+  await ensureReview(env);
+  if (!stSheetHook((await stHooks(env)).sheet, p.ns)) return null;
+  const last = await env.MIND_DB.prepare('SELECT sig FROM studio_sheet_sync WHERE project=?').bind(p.id).first();
+  if (last && last.sig === await stSheetSig(env, p)) return null;
+  return stSheetSync(env, p);
+}
+/** After a client's reply is kept: tell Slack, then the sheet. Runs after the answer; nothing here can fail the reply. */
+async function stReviewAfter(env, p, share, rid) {
+  try { const row = await env.MIND_DB.prepare('SELECT * FROM studio_review WHERE id=?').bind(rid).first(); if (row) await stReviewTell(env, p, share, row); } catch (e) {}
+  try { await stSheetSync(env, p); } catch (e) {}
+}
+async function stConnectionsTest(env, ns) {
+  const h = await stHooks(env); const su = stSlackHook(env, h.slack, ns); const gu = stSheetHook(h.sheet, ns); const kit = (await brandKit(env, ns)) || {};
+  const out = { ok: true, slack: 'off', sheet: 'off' };
+  if (su) out.slack = (await stSlackSend(su, ':link: The Creative Studio is connected for ' + stSlackEsc(kit.name || ns) + ': a client\'s comments, change requests and approvals on a review link will post here.')) ? 'sent' : 'failed';
+  if (gu) { try { const r = await fetch(gu, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v: 1, ping: true, key: String(env.STUDIO_SHEET_KEY || '') }), redirect: 'follow', signal: abortAfter(20000) }); let d = null; try { d = JSON.parse(await r.text()); } catch (e) {} out.sheet = r.ok && d && d.ok ? 'answered' : 'failed'; } catch (e) { out.sheet = 'failed'; } }
+  return out;
 }
 /** The client's standing decision on an asset's current version (for the agency's views and the delivery manifest). */
 async function stClientDecision(env, a) {
@@ -20331,6 +20464,157 @@ async function brTeach(env, ns, body, who) {
   if (!confirm) return { ok: true, written: false, preview: { item: { kind: BR_KINDS.indexOf(proposal.kind) >= 0 ? proposal.kind : 'note', authority, title, body: text, campaign: cid }, writes: ['a brand item (' + BR_AUTH_WORD[authority] + ', ' + (cid ? 'campaign ' + cid : 'whole client') + ')'] } };
   const r = await brItemCreate(env, ns, { kind: proposal.kind, authority, status: 'active', campaign: cid, title, body: text, data: proposal.data && typeof proposal.data === 'object' ? proposal.data : {}, source: src, why: 'taught: ' + reason }, who);
   return r.error ? r : { ok: true, written: true, item: r.item };
+}
+/* p82: a campaign becomes a client of its own (the owner, 14 December 2026: "remove hands off fuel from MCA ... hands off fuel
+ * should not use MCA logo"). POST /brand/split {from, campaign, to, name?, projects?, confirm, reason} is a member of staff's
+ * step and a dry run until confirm: it answers what would move. Confirmed, it (1) copies the campaign's mark files under the new
+ * client and makes the wordmark the new client's own logo, (2) writes the new client's kit - its name, the campaign (same id, so
+ * moved work renders exactly as it did), the campaign's facts, the banned terms and the look; never the first client's logo,
+ * its other campaigns or its people, and its voice and standing rules only when they do not name the first client, (3) moves
+ * the campaign's projects with everything keyed to them, rewriting each mark address to the new client (an approval is kept when
+ * only the address of the same file changed, and lapses when the first client's logo was on the piece and is now the new
+ * client's mark), (4) moves the campaign's memory (brand items, taught rules, recipes, content sets, artworks); a client-wide
+ * taught rule moves when it names the campaign and not the first client, and otherwise stays unless a person names it
+ * (carry: both hold it; take: it moves; keep: it stays), (5) removes the campaign and its facts from the first client.
+ * Run again it only sweeps across what was filed on the old campaign since. The Den's desks and the Newsroom are not touched. */
+function stSplitName(n) { return stStr(String(n || '').replace(/\s*\([^)]*\)\s*$/, '').trim(), 80); }
+function stSplitSrc(src, from, to, cid) {
+  const m = /^\/brand\/(logo|wordmark)\?(.*)$/.exec(String(src || '')); if (!m) return null;
+  let q = null; try { q = new URLSearchParams(m[2]); } catch (e) { return null; }
+  if (q.get('ns') !== from) return null;
+  if (m[1] === 'wordmark') { if ((q.get('campaign') || '') !== cid) return null; q.set('ns', to); return { src: '/brand/wordmark?' + q.toString(), swapped: false }; }
+  return { src: '/brand/logo?ns=' + to, swapped: true };   // the first client's logo was on this piece: it becomes the new client's own mark
+}
+function stSplitLayout(L, from, to, cid) {
+  let moved = 0, swapped = 0;
+  const walk = x => {
+    if (Array.isArray(x)) return x.map(walk); if (!x || typeof x !== 'object') return x;
+    const o = {}; Object.keys(x).forEach(k => { const r = k === 'src' && typeof x[k] === 'string' ? stSplitSrc(x[k], from, to, cid) : null; if (r) { o[k] = r.src; moved++; if (r.swapped) swapped++; } else o[k] = walk(x[k]); });
+    return o;
+  };
+  return { layout: walk(L), moved, swapped };
+}
+async function brSplit(env, body, who) {
+  await ensureStudio(env); await ensureBrand(env); await ensureEngine(env);
+  for (const f of [ensureReview, ensureRecipes, ensureContent]) { try { await f(env); } catch (e) {} }
+  const from = relNs(body.from), cid = kitSlug(body.campaign), to = kitSlug(body.to);
+  if (!body.from || !cid) return { error: 'missing', status: 400, detail: 'Name the client the campaign sits in (from) and the campaign.' };
+  if (!to || to === from || to === 'cmm') return { error: 'bad_target', status: 400, detail: 'Name the new client (to): a short id of its own, not the client the campaign is leaving.' };
+  const kitF = (await brandKit(env, from)) || {}; const kitT = await brandKit(env, to); const hasT = !!(kitT && (kitT.name || kitT.updated));
+  const ours = !!(hasT && kitT.splitFrom && kitT.splitFrom.ns === from && kitT.splitFrom.campaign === cid);
+  const camp = (kitF.campaigns || []).find(c => c.id === cid) || null;
+  if (!camp && !ours) return { error: 'unknown_campaign', status: 404, detail: 'The ' + from + ' kit has no campaign "' + cid + '"' + ((kitF.campaigns || []).length ? ' (it has ' + kitF.campaigns.map(c => c.id).join(', ') + ')' : '') + '.' };
+  if (hasT && !ours) return { error: 'target_exists', status: 409, detail: 'There is already a client "' + to + '" (' + (kitT.name || to) + '). Nothing was changed: a client is never written over.' };
+  const confirm = body.confirm === true; const reason = stStr(body.reason, 300).trim();
+  if (confirm && !reason) return { error: 'reason_required', status: 400, detail: 'Say why (who decided it), so the move carries its provenance.' };
+  const db = env.MIND_DB; const all = async (sql, ...b) => { try { return (await db.prepare(sql).bind(...b).all()).results || []; } catch (e) { return []; } };
+  const chunks = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; }; const marks = a => a.map(() => '?').join(',');
+  const firstName = stStr(kitF.name || from, 80); const name = stSplitName(body.name || (ours ? kitT.name : '') || (camp && camp.name) || cid) || cid;
+  const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); const namesRx = new RegExp('(^|[^a-z0-9])(' + [firstName, from].filter(Boolean).map(esc).join('|') + ')([^a-z0-9]|$)', 'i'); const names = s => namesRx.test(String(s || ''));
+  // what moves
+  const projects = (await all('SELECT id,title FROM studio_projects WHERE ns=? AND campaign=?', from, cid)).map(p => ({ id: p.id, title: stStr(p.title, 120) }));
+  for (const raw of (Array.isArray(body.projects) ? body.projects : []).slice(0, 100)) {
+    const id = stClean(raw, 30); const r = (await all('SELECT id,title,ns FROM studio_projects WHERE id=?', id))[0];
+    if (!r || r.ns !== from) return { error: 'unknown_project', status: 404, detail: 'Project "' + stStr(raw, 30) + '" is not one of ' + firstName + '\'s.' };
+    if (!projects.some(p => p.id === id)) projects.push({ id, title: stStr(r.title, 120), named: true });
+  }
+  const maybe = (await all("SELECT id,title FROM studio_projects WHERE ns=? AND COALESCE(campaign,'')<>? AND (LOWER(title) LIKE ? OR LOWER(title) LIKE ?) LIMIT 40", from, cid, '%' + name.toLowerCase() + '%', '%' + cid + '%')).filter(p => !projects.some(x => x.id === p.id)).map(p => ({ id: p.id, title: stStr(p.title, 120) }));
+  const base = 'brand/' + from + '/wordmark/' + cid; const files = [];
+  if (env.MIND_DOCS && env.MIND_DOCS.list) { let cursor; do { const r = await env.MIND_DOCS.list(cursor ? { prefix: base, cursor } : { prefix: base }); (r.objects || []).forEach(o => { if (o.key === base || o.key.indexOf(base + '@') === 0 || o.key.indexOf(base + '/') === 0) files.push(o.key); }); cursor = r.truncated ? r.cursor : null; } while (cursor && files.length < 400); }
+  const facts = (kitF.facts || []).filter(f => f && f.campaign === cid);
+  const items = await all('SELECT id FROM brand_items WHERE ns=? AND campaign=?', from, cid);
+  const fixes = await all('SELECT * FROM engine_fixes WHERE ns=?', from); const held = (await all('SELECT rule FROM engine_fixes WHERE ns=?', to)).map(r => String(r.rule || ''));
+  // the taught rules. A campaign rule moves. A client-wide rule moves when it names the campaign and not the first client; any
+  // other stays with the first client unless a person names it: carry (a copy for both), take (move) or keep (stay). Nothing
+  // of the first client's memory crosses on a guess - its talking points are not the new client's.
+  const ids = v => (Array.isArray(v) ? v : []).map(x => stClean(x, 40)).filter(Boolean); const carryIds = ids(body.carry), takeIds = ids(body.take), keepIds = ids(body.keep);
+  const campAny = camp || (ours ? (kitT.campaigns || []).find(c => c.id === cid) : null) || {};
+  const terms = [name, (/\(([^)]+)\)\s*$/.exec(String(campAny.name || '')) || [])[1] || '', cid].concat((Array.isArray(body.match) ? body.match : []).map(x => stStr(x, 60))).map(s => String(s).trim()).filter(s => s.length >= 3);
+  const mineRx = new RegExp('(^|[^a-z0-9])(' + terms.map(esc).join('|') + ')([^a-z0-9]|$)', 'i'); const mine = s => mineRx.test(String(s || ''));
+  const wide = fixes.filter(f => !stCampaignOf(f) && f.scope !== 'all' && Number(f.active == null ? 1 : f.active) === 1);
+  const cls = f => keepIds.indexOf(f.id) >= 0 ? 'stay' : takeIds.indexOf(f.id) >= 0 ? 'move' : carryIds.indexOf(f.id) >= 0 ? 'carry' : (mine(f.rule) && !names(f.rule) ? 'move' : 'stay');
+  const fixMove = fixes.filter(f => stCampaignOf(f) === cid).concat(wide.filter(f => cls(f) === 'move'));
+  const fixCarry = wide.filter(f => cls(f) === 'carry' && held.indexOf(String(f.rule || '')) < 0); const fixStay = wide.filter(f => cls(f) === 'stay');
+  { const known = fixes.map(f => f.id); const lost = carryIds.concat(takeIds, keepIds).filter(id => known.indexOf(id) < 0); if (lost.length && !ours) return { error: 'unknown_rule', status: 404, detail: 'No taught rule of ' + firstName + ' has the id ' + lost.join(', ') + '. Nothing was changed.' }; }
+  const recipes = await all('SELECT id FROM studio_recipes WHERE ns=? AND campaign=?', from, cid);
+  const sets = await all('SELECT id FROM content_sets WHERE ns=? AND campaign=?', from, cid);
+  const art = (await all('SELECT id, meta FROM engine_art WHERE ns=?', from)).filter(a => String((pjs(a.meta, {}) || {}).campaign || '') === cid);
+  const voice = !ours && kitF.voice && !names(kitF.voice) ? stStr(kitF.voice, 4000) : ''; const rules = !ours && kitF.rules && !names(kitF.rules) ? stStr(kitF.rules, 3000) : '';
+  const notCarried = [];
+  if (kitF.voice && !voice) notCarried.push('the voice: it names ' + firstName + ', so ' + name + ' starts without one - write its own in the brand kit');
+  if (kitF.rules && !rules) notCarried.push('the standing rules text: it names ' + firstName + ' - write ' + name + ' its own');
+  notCarried.push('the ' + firstName + ' logo: ' + name + ' carries its own mark only');
+  if ((kitF.campaigns || []).filter(c => c.id !== cid).length) notCarried.push('the other ' + firstName + ' campaigns (' + (kitF.campaigns || []).filter(c => c.id !== cid).map(c => c.id).join(', ') + ') and their facts');
+  if ((kitF.people || []).length || (kitF.segments || []).length) notCarried.push('the ' + firstName + ' people and audience segments');
+  if (fixStay.length) notCarried.push(fixStay.length + ' client-wide taught rule' + (fixStay.length === 1 ? '' : 's') + ' of ' + firstName + ': each stays unless you name it to carry');
+  notCarried.push('the Slack and Google Sheet connections: connect ' + name + '\'s own under Client review, Connections');
+  notCarried.push('the Den\'s desks, the Newsroom topics and the watched sources: they stay filed as they are');
+  const review = [];   // words that will sit in the new client's kit and still name the first client: a person edits them
+  if (camp) { ['name', 'notes', 'tone', 'identity', 'signoff', 'sourceLine', 'structure'].forEach(k => { if (names(camp[k])) review.push('the campaign\'s ' + k + ': "' + stStr(camp[k], 140) + '"'); }); facts.forEach(f => { if (names(f.text) || names(f.source)) review.push('a fact: "' + stStr(f.text, 120) + '" (' + stStr(f.source, 60) + ')'); }); }
+  const plan = { client: { ns: to, name }, from: { ns: from, name: firstName, campaign: cid }, projects, maybe, marks: { files: files.length, becomesLogo: !!(camp && (camp.hasWordmark || (camp.wordmarks || []).length)) }, facts: facts.length, items: items.length,
+    rules: { moved: fixMove.length, carried: fixCarry.length, moving: fixMove.map(f => ({ id: f.id, task: f.task, rule: stStr(f.rule, 240), why: stCampaignOf(f) === cid ? 'a rule of the campaign' : takeIds.indexOf(f.id) >= 0 ? 'named to take' : 'names ' + name })), carrying: fixCarry.map(f => ({ id: f.id, task: f.task, rule: stStr(f.rule, 240) })), staying: fixStay.map(f => ({ id: f.id, task: f.task, rule: stStr(f.rule, 240) })) }, recipes: recipes.length, sets: sets.length, artworks: art.length, carried: ['the palette and fonts', 'the banned terms (' + (kitF.banned || []).length + ')', 'the platform notes'].concat(voice ? ['the voice'] : [], rules ? ['the standing rules text'] : []), notCarried, review };
+  if (!confirm) return { ok: true, written: false, already: ours, plan };
+  // (1) the mark files, under the new client; the first client's copies stay (its history can still be restored from them)
+  const now = Date.now(); const by = stStr(who, 40); const moved = { projects: 0, versions: 0, logosReplaced: 0, approvalsKept: 0, drafts: 0, files: 0, items: 0, rules: 0, carried: 0, recipes: 0, sets: 0, artworks: 0, outcomes: 0 };
+  const copy = async (src, dst) => { if (!env.MIND_DOCS) return null; const had = await env.MIND_DOCS.get(dst); if (had) return { had: true, mime: (had.httpMetadata && had.httpMetadata.contentType) || 'image/png' }; const o = await env.MIND_DOCS.get(src); if (!o) return null; const buf = await o.arrayBuffer(); const mime = (o.httpMetadata && o.httpMetadata.contentType) || 'image/png'; await env.MIND_DOCS.put(dst, buf, { httpMetadata: { contentType: mime } }); moved.files++; return { buf, mime }; };
+  for (const k of files) await copy(k, 'brand/' + to + k.slice(('brand/' + from).length));
+  // (2) the new client's kit
+  if (!ours) {
+    const c2 = Object.assign({}, camp); delete c2.wordmarkInk;
+    c2.wordmarks = (Array.isArray(camp.wordmarks) ? camp.wordmarks : []).map(w => { const x = Object.assign({}, w); delete x.ink; x.key = 'brand/' + to + '/wordmark/' + cid + '/' + w.variant + '/' + w.v; return x; });
+    const kit = { ns: to, name, palette: Object.assign({}, kitF.palette || {}), fonts: { display: stStr((kitF.fonts || {}).display, 60), body: stStr((kitF.fonts || {}).body, 60) }, voice, rules, logoMime: '', hasLogo: false, updated: now, by,
+      campaigns: [c2], facts, banned: (kitF.banned || []).slice(), platforms: Object.assign({}, kitF.platforms || {}), segments: [], people: [], approval: '', splitFrom: { ns: from, campaign: cid, at: now, by, reason } };
+    // the campaign's wordmark is the new client's own logo: a piece with no campaign carries it, never the first client's
+    if (env.MIND_DOCS) {
+      const dflt = (camp.wordmarks || []).find(w => w.variant === camp.wordmarkDefault) || (camp.wordmarks || [])[0] || null;
+      const srcKey = camp.wordmarkV ? base + '@' + camp.wordmarkV : (camp.hasWordmark && !dflt ? base : (dflt ? (dflt.key || base + '/' + dflt.variant + '/' + dflt.v) : ''));
+      const o = srcKey ? ((await env.MIND_DOCS.get(srcKey)) || (camp.hasWordmark ? await env.MIND_DOCS.get(base) : null)) : null;
+      if (o) {
+        const buf = await o.arrayBuffer(); const mime = (o.httpMetadata && o.httpMetadata.contentType) || camp.wordmarkMime || 'image/png'; const lv = await stContentV(buf);
+        await env.MIND_DOCS.put('brand/' + to + '/logo', buf, { httpMetadata: { contentType: mime } }); await env.MIND_DOCS.put('brand/' + to + '/logo@' + lv, buf, { httpMetadata: { contentType: mime } });
+        kit.hasLogo = true; kit.logoMime = mime; kit.logoV = lv; kit.logoVersions = [{ v: lv, mime, at: now, by }];
+      }
+      const lvs = [];
+      for (const w of (camp.wordmarks || [])) { const key = 'brand/' + to + '/logo/' + w.variant + '/' + w.v; const r = await copy(w.key || (base + '/' + w.variant + '/' + w.v), key); if (r) lvs.push({ variant: w.variant, v: w.v, key, mime: w.mime || r.mime, tone: w.tone || 'colour', at: now, by, history: [] }); }
+      if (lvs.length) { kit.logoVariants = lvs; if (camp.wordmarkDefault && lvs.some(x => x.variant === camp.wordmarkDefault)) kit.logoDefault = camp.wordmarkDefault; }
+    }
+    await kvPut(env.AXIOM_KV, 'brand_' + to, JSON.stringify(kit), 10 * 365 * 86400);
+    try { await brKitRevision(env, to, {}, kit, who, 'made from the ' + cid + ' campaign of ' + firstName + ': ' + reason); } catch (e) {}
+  }
+  // (3) the projects: each mark address first, then the project itself, so a run that stops half way is finished by the next
+  for (const part of chunks(projects.map(p => p.id), 10)) {
+    const rows = await all('SELECT * FROM studio_versions WHERE project IN (' + marks(part) + ") AND layout LIKE '%/brand/%'", ...part); const stmts = [];
+    for (const row of rows) {
+      const L = pjs(row.layout, null); if (!L) continue; const r = stSplitLayout(L, from, to, cid); if (!r.moved) continue;
+      const json = JSON.stringify(r.layout); const before = stSig('image', stVersionRow(row)); const after = stSig('image', stVersionRow(Object.assign({}, row, { layout: json })));
+      stmts.push(db.prepare('UPDATE studio_versions SET layout=? WHERE id=?').bind(json, row.id)); moved.versions++; moved.logosReplaced += r.swapped;
+      // the same file at a new address is the same picture: the approval stands. A replaced logo is a different picture: it lapses.
+      if (!r.swapped) { const n = (await all("SELECT COUNT(*) AS n FROM studio_approvals WHERE asset=? AND part<>'copy' AND sig=?", row.asset, before))[0]; if (n && n.n) { moved.approvalsKept += Number(n.n); stmts.push(db.prepare("UPDATE studio_approvals SET sig=? WHERE asset=? AND part<>'copy' AND sig=?").bind(after, row.asset, before)); } }
+    }
+    for (const d of await all('SELECT asset, who, layout FROM studio_drafts WHERE project IN (' + marks(part) + ") AND layout LIKE '%/brand/%'", ...part)) { const L = pjs(d.layout, null); const r = L ? stSplitLayout(L, from, to, cid) : null; if (r && r.moved) { stmts.push(db.prepare('UPDATE studio_drafts SET layout=? WHERE asset=? AND who=?').bind(JSON.stringify(r.layout), d.asset, d.who)); moved.drafts++; } }
+    for (const b of chunks(stmts, 40)) await db.batch(b);
+    const assets = (await all('SELECT id FROM studio_assets WHERE project IN (' + marks(part) + ')', ...part)).map(a => a.id);
+    const tail = [db.prepare('UPDATE studio_projects SET ns=?, campaign=CASE WHEN campaign=? THEN campaign ELSE \'\' END WHERE ns=? AND id IN (' + marks(part) + ')').bind(to, cid, from, ...part)];
+    ['studio_texts', 'studio_shares', 'studio_intel_log', 'studio_presence'].forEach(t => tail.push(db.prepare('UPDATE ' + t + ' SET ns=? WHERE project IN (' + marks(part) + ')').bind(to, ...part)));
+    for (const st of tail) { try { await st.run(); } catch (e) {} }
+    for (const refs of chunks(part.concat(assets), 40)) { try { const r = await db.prepare('UPDATE engine_outcomes SET ns=? WHERE ns=? AND ref IN (' + marks(refs) + ')').bind(to, from, ...refs).run(); moved.outcomes += Number((r.meta || {}).changes || 0); } catch (e) {} }
+    for (const id of part) { try { await stEvent(env, id, 'client_moved', { from, to, campaign: cid, reason }, who); } catch (e) {} }
+    moved.projects += part.length;
+  }
+  // (4) the campaign's memory
+  const run = async (sql, ...b) => { try { await db.prepare(sql).bind(...b).run(); return true; } catch (e) { return false; } };
+  for (const part of chunks(items.map(i => i.id), 40)) { await run('UPDATE brand_items SET ns=? WHERE id IN (' + marks(part) + ')', to, ...part); await run('UPDATE brand_item_revisions SET ns=? WHERE item IN (' + marks(part) + ')', to, ...part); moved.items += part.length; }
+  for (const part of chunks(fixMove.map(f => f.id), 40)) { await run('UPDATE engine_fixes SET ns=? WHERE id IN (' + marks(part) + ')', to, ...part); moved.rules += part.length; }
+  for (const f of fixCarry) {
+    const ok = await run('INSERT INTO engine_fixes(id,ns,task,scope,wrong,rightt,why,rule,exemplar,source,who,created,active,hits,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,0,?)', engId('f'), to, f.task, 'client', f.wrong || '', f.rightt || '', stStr((f.why ? f.why + ' ' : '') + '(carried from ' + firstName + ' when ' + name + ' became its own client)', 600), f.rule || '', f.exemplar || '', f.source || '', f.who || by, now, f.origin || null);
+    if (ok) moved.carried++;
+  }
+  if (recipes.length && await run('UPDATE studio_recipes SET ns=? WHERE ns=? AND campaign=?', to, from, cid)) moved.recipes = recipes.length;
+  if (sets.length && await run('UPDATE content_sets SET ns=? WHERE ns=? AND campaign=?', to, from, cid)) { moved.sets = sets.length; for (const part of chunks(sets.map(s => s.id), 40)) await run('UPDATE engine_outcomes SET ns=? WHERE ns=? AND ref IN (' + marks(part) + ')', to, from, ...part); }
+  for (const part of chunks(art.map(a => a.id), 40)) { if (await run('UPDATE engine_art SET ns=? WHERE id IN (' + marks(part) + ')', to, ...part)) moved.artworks += part.length; }
+  // (5) the first client lets the campaign go
+  if (camp) await brandSave(env, from, { campaigns: (kitF.campaigns || []).filter(c => c.id !== cid), facts: (kitF.facts || []).filter(f => !f || f.campaign !== cid) }, who);
+  return { ok: true, written: true, already: ours, client: { ns: to, name }, from: { ns: from, name: firstName, campaign: cid }, moved, notCarried, review, maybe };
 }
 /** What the Studio used to make a version: walk back through hand edits to the version that was generated, then name its inputs. */
 async function stUsed(env, p, a, v) {
@@ -22686,7 +22970,7 @@ async function integrityReport(env, limit) {
   out.ok = !out.findings.length && !out.errors.length;
   return out;
 }
-export const __test = { stTracking, sourceSweep, SOURCE_RETRY_BUDGET, CF_LIMIT_PUBLIC_MAX_S, srcOfficial, OFFICIAL_SETS, metaOrganicSweep, linkedinSweep, metaInsights, metaComments, bskySweep, cfetch, cfRead, cfLimits, cfLimit, cfRetryAfter, cfReset, CF_RATE, CF_SEEN, metaGet, metaPaged, liVersion, sigEngFile, redditGet, srcFetch, socialJson, safeFetch, archiveIndexEnsure, communityEnrich, communitySweep, sourcesPerTick, WP_COMMENT_SOURCES, LEX_PER_RUN, AU_QUERY_RX, MASTO_TAGS, REDDIT_POLITICS, pubFetch, robotsAllows, claimOf, processParse, processNotices, hansardSweep, petitionCountersSweep, bskyActorSweep, denBoard, denMissed, denClean, denCleanText, denUpcoming, denWindow, denBriefCron, denBriefDoc, denEvidence, deskGet, issueTag, issueQueries, deskLexiconLoad, denDiscover, denDiscoverCron, discGrams, denPreview, auRelevant, CLIENT_ISSUES, canonPermalink, denValue, signalsIngest, denReachCron, bridgeExpire, jobRoute, xSyndSweep, gatedCron, gatedTexts, gatedExcerpt, igDiscoverySweep, igHashtagSweep, fbPublicSweep, instagramSweep, metaAdLibrary, socialCoverage, socialCron, stPlanNormalise, stTemplatePlan, ST_PLAN_SCHEMA, stIsolationAudit, stRuleTextConflicts, stRankKnowledge, stRankDecisions, sourceSweep, stCraft, stVoice, stReadingGrade, stRelevancePrepass, stTopicEvidence, stRelevanceAudit, stServerMark, stServerText, stPngDecode, stJpegWalk, stWebpWalk, mindDropRetracted, stFinishedBitmapCheck, stImageBytesCheck, studioCron, stImagePolicy, stPolicy, stPlacementEvidence, stReferencePack, stPromptFit, stImageAttach, stImageInputLimit, stTransient, stSseRead, stStreamMachine, contentExemplars, stDraftScan, stPlanNormalise, stPlanForFormat, stLayoutToPlan, stPngInk, stMarkInkText, stGroundAt, aiAutomationGate, aiAutomationStatus, aiAutomationMode, stMarkPlacement, stCornerMentions, stRefLine, stValidationJudge, layoutRules, safeAreaOf, stSafeInset, axRedact, jsonFit, jsonLimitProblem, jsonOk, axUrlProblem, axRoutePolicy, axAuth, stBriefPatch, mindIngestDoc, mindIndexResume, mindChunks, stClaude, claudeMsg, aiUsage, aiReserve, narrCleanTitle, narrAutoLabel, narrTemplate, narrPersonish, narrNamed, narrRow, narrLabelQueue, narrClaim, narrativesCron, narrativesRun, narrAutoTick, narrAutoMode, narrMergeScan, narrMergeApply, narrMergeUndo, narrMergePass, narrAlias, narrAliasMany, narrHeadCover, narrLeaseTake, narrMergeMode, narrNearMode, narrOpposite: narrOppositeOf, narrRefresh, arcNewsSnap, arcCoreRow, coreNewsTick, arcTagFill, buildAllNews, bskySearch, bskyCronQueries, deskIssueIds, socialSummary, tickClock, tickSave, denPipeline, lexIssueQueries };
+export const __test = { stSig, stVersionRow, stContext, stArtPrompt, stRegionPrompt, stFinishedPrompt, stTracking, sourceSweep, SOURCE_RETRY_BUDGET, CF_LIMIT_PUBLIC_MAX_S, srcOfficial, OFFICIAL_SETS, metaOrganicSweep, linkedinSweep, metaInsights, metaComments, bskySweep, cfetch, cfRead, cfLimits, cfLimit, cfRetryAfter, cfReset, CF_RATE, CF_SEEN, metaGet, metaPaged, liVersion, sigEngFile, redditGet, srcFetch, socialJson, safeFetch, archiveIndexEnsure, communityEnrich, communitySweep, sourcesPerTick, WP_COMMENT_SOURCES, LEX_PER_RUN, AU_QUERY_RX, MASTO_TAGS, REDDIT_POLITICS, pubFetch, robotsAllows, claimOf, processParse, processNotices, hansardSweep, petitionCountersSweep, bskyActorSweep, denBoard, denMissed, denClean, denCleanText, denUpcoming, denWindow, denBriefCron, denBriefDoc, denEvidence, deskGet, issueTag, issueQueries, deskLexiconLoad, denDiscover, denDiscoverCron, discGrams, denPreview, auRelevant, CLIENT_ISSUES, canonPermalink, denValue, signalsIngest, denReachCron, bridgeExpire, jobRoute, xSyndSweep, gatedCron, gatedTexts, gatedExcerpt, igDiscoverySweep, igHashtagSweep, fbPublicSweep, instagramSweep, metaAdLibrary, socialCoverage, socialCron, stPlanNormalise, stTemplatePlan, ST_PLAN_SCHEMA, stIsolationAudit, stRuleTextConflicts, stRankKnowledge, stRankDecisions, sourceSweep, stCraft, stVoice, stReadingGrade, stRelevancePrepass, stTopicEvidence, stRelevanceAudit, stServerMark, stServerText, stPngDecode, stJpegWalk, stWebpWalk, mindDropRetracted, stFinishedBitmapCheck, stImageBytesCheck, studioCron, stImagePolicy, stPolicy, stPlacementEvidence, stReferencePack, stPromptFit, stImageAttach, stImageInputLimit, stTransient, stSseRead, stStreamMachine, contentExemplars, stDraftScan, stPlanNormalise, stPlanForFormat, stLayoutToPlan, stPngInk, stMarkInkText, stGroundAt, aiAutomationGate, aiAutomationStatus, aiAutomationMode, stMarkPlacement, stCornerMentions, stRefLine, stValidationJudge, layoutRules, safeAreaOf, stSafeInset, axRedact, jsonFit, jsonLimitProblem, jsonOk, axUrlProblem, axRoutePolicy, axAuth, stBriefPatch, mindIngestDoc, mindIndexResume, mindChunks, stClaude, claudeMsg, aiUsage, aiReserve, narrCleanTitle, narrAutoLabel, narrTemplate, narrPersonish, narrNamed, narrRow, narrLabelQueue, narrClaim, narrativesCron, narrativesRun, narrAutoTick, narrAutoMode, narrMergeScan, narrMergeApply, narrMergeUndo, narrMergePass, narrAlias, narrAliasMany, narrHeadCover, narrLeaseTake, narrMergeMode, narrNearMode, narrOpposite: narrOppositeOf, narrRefresh, arcNewsSnap, arcCoreRow, coreNewsTick, arcTagFill, buildAllNews, bskySearch, bskyCronQueries, deskIssueIds, socialSummary, tickClock, tickSave, denPipeline, lexIssueQueries };
 // the Studio job runner is exported by name so the committed harness can drive the tick without the whole schedule
 export { studioCron as __studioCron };
 // p71 (DEN.md s.10.13): the Den's helpers and stages a harness reads directly. Each lane of the p71 build adds any further
@@ -23876,6 +24160,11 @@ const AXIOM_WORKER = {
         if (path === '/brand/knowledge/confirm' && req.method === 'POST') { const r = await brKnowledgeConfirm(env, ns2, rbody2, auth.name); return jsonResp(r, r.status || 200); }
         if (path === '/brand/item/update' && req.method === 'POST') { const r = await brItemUpdate(env, ns2, rbody2, auth.name); return jsonResp(r, r.status || 200); }
         if (path === '/brand/item/review' && req.method === 'POST') { const r = await brItemReview(env, ns2, rbody2, auth.name); return jsonResp(r, r.status || 200); }
+        if (path === '/brand/split' && req.method === 'POST') {
+          // p82: a campaign becomes a client of its own; a dry run until {confirm:true, reason}. A member of staff's step.
+          if (auth.guest || auth.public || auth.role !== 'full') return jsonResp({ error: 'staff_only', detail: 'Making a campaign its own client is a step for a member of staff with a full key.' }, 403);
+          const r = await brSplit(env, rbody2, auth.name); return jsonResp(r, r.status || 200);
+        }
         if (path === '/brand/teach' && req.method === 'POST') {
           // P51 (Phase 3): teaching answers a receipt - added, proposed for review, refused and why
           const r = await brTeach(env, ns2, rbody2, auth.name);
@@ -24079,7 +24368,7 @@ const AXIOM_WORKER = {
     //    Art direction: stage concepts {asset, feedback, refine:{eid,index}} - the model sees the artwork and proposes 3-4 directions with layout variants, basis, cost;
     //             POST /studio/concept/apply {project, eid, index, render} - a layout version now, a render job only when the direction needs a photograph (full)
     // -- Client review: a private link, outside the AXIOM key, opened by its own token (X-Review-Token) -----------
-    //    GET  /review/get                 the shared assets as an allow-list
+    //    GET  /review/get[?peek=1]        the shared assets as an allow-list (peek: the team's preview, not counted as an opening)
     //    GET  /review/file?asset=&version= the validated export PNG of a shared asset's current version
     //    POST /review/comment {asset, version, text, pin:{x,y}, author}
     //    POST /review/decision {asset, version, decision approve|changes, text, author}
@@ -24090,10 +24379,15 @@ const AXIOM_WORKER = {
         const au = await stShareAuth(env, req, req.headers.get('X-Review-Token') || reqUrl.searchParams.get('t') || '');
         if (au.error) return jsonResp({ ok: false, error: au.error, detail: au.detail || '' }, au.status || 401);
         const share = au.share, p = au.p;
+        // p82: Slack and the client's sheet are told after the answer, so neither can slow or fail what the client did
+        const later = pr => { const q = Promise.resolve(pr).catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(q); };
         if (path === '/review/get' && req.method === 'GET') {
+          // p82: the team's own preview (the Studio's "Preview as the client") reads the same page and is not the client opening it
+          if (reqUrl.searchParams.get('peek') === '1') return jsonResp(await stReviewGet(env, share, p));
           await env.MIND_DB.prepare('UPDATE studio_shares SET views=COALESCE(views,0)+1, last_seen=? WHERE id=?').bind(Date.now(), share.id).run();
           if (!share.last_seen) await stEvent(env, p.id, 'share_opened', { text: 'The client opened the review link "' + (share.label || '') + '" for the first time.', share: share.id }, 'client');
-          return jsonResp(await stReviewGet(env, share, p));
+          const got = await stReviewGet(env, share, p); later(stSheetFresh(env, p));
+          return jsonResp(got);
         }
         if (path === '/review/file' && req.method === 'GET') {
           const id = stClean(reqUrl.searchParams.get('asset'), 24); if (pjs(share.assets, []).indexOf(id) < 0) return jsonResp({ error: 'not_shared' }, 404);
@@ -24102,8 +24396,8 @@ const AXIOM_WORKER = {
           const obj = env.MIND_DOCS ? await env.MIND_DOCS.get(rv.key) : null; if (!obj) return jsonResp({ error: 'not_available' }, 404);
           return new Response(await obj.arrayBuffer(), { headers: Object.assign({}, CORS_ONLY, { 'Content-Type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/png', 'Cache-Control': 'private, no-store' }) });
         }
-        if (path === '/review/comment' && req.method === 'POST') { const r = await stReviewPost(env, share, p, rb, 'comment'); return jsonResp(r, r.status || 200); }
-        if (path === '/review/decision' && req.method === 'POST') { const k = rb.decision === 'approve' ? 'approve' : rb.decision === 'changes' ? 'changes' : ''; if (!k) return jsonResp({ error: 'bad_decision', detail: 'approve or changes' }, 400); const r = await stReviewPost(env, share, p, rb, k); return jsonResp(r, r.status || 200); }
+        if (path === '/review/comment' && req.method === 'POST') { const r = await stReviewPost(env, share, p, rb, 'comment'); if (r.ok) later(stReviewAfter(env, p, share, r.id)); return jsonResp(r, r.status || 200); }
+        if (path === '/review/decision' && req.method === 'POST') { const k = rb.decision === 'approve' ? 'approve' : rb.decision === 'changes' ? 'changes' : ''; if (!k) return jsonResp({ error: 'bad_decision', detail: 'approve or changes' }, 400); const r = await stReviewPost(env, share, p, rb, k); if (r.ok) later(stReviewAfter(env, p, share, r.id)); return jsonResp(r, r.status || 200); }
         return jsonResp({ error: 'not_found' }, 404);
       } catch (e) { return jsonResp({ ok: false, error: 'review_failed', detail: String((e && e.message) || e).slice(0, 200) }, 500); }
     }
@@ -24139,7 +24433,10 @@ const AXIOM_WORKER = {
           if (path === '/studio/impact') { const p = await stProject(env, qf('project')); if (!p) return jsonResp({ error: 'unknown_project' }, 404); return jsonResp(await stImpact(env, p)); }
           if (path === '/studio/metrics') { const ns = relNs(qf('ns')); return jsonResp(await stMetrics(env, ns, { days: qf('days'), tests: qf('tests') === '1' })); }
           if (path === '/studio/usage') { const p = await stProject(env, qf('project')); if (!p) return jsonResp({ error: 'unknown_project' }, 404); return jsonResp(await stUsage(env, p)); }
-          if (path === '/studio/shares') { const p = await stProject(env, qf('project')); if (!p) return jsonResp({ error: 'unknown_project' }, 404); await ensureReview(env); const rows = (await env.MIND_DB.prepare('SELECT * FROM studio_shares WHERE project=? ORDER BY created DESC').bind(p.id).all()).results || []; return jsonResp({ ok: true, shares: rows.map(stShareView) }); }
+          if (path === '/studio/shares') { const p = await stProject(env, qf('project')); if (!p) return jsonResp({ error: 'unknown_project' }, 404); await ensureReview(env); const rows = (await env.MIND_DB.prepare('SELECT * FROM studio_shares WHERE project=? ORDER BY created DESC').bind(p.id).all()).results || [];
+            // p82: what a client's reply reaches (Slack, the calendar sheet) and the sheet's last write; never an address
+            return jsonResp({ ok: true, shares: rows.map(stShareView), connections: Object.assign(await stConnections(env, p.ns), { canEdit: auth.role === 'full' && !auth.guest && !auth.public }), sheet: stSheetView(await env.MIND_DB.prepare('SELECT * FROM studio_sheet_sync WHERE project=?').bind(p.id).first()) }); }
+          if (path === '/studio/connections') { const ns = relNs(qf('ns')); return jsonResp(Object.assign({ ok: true, ns: axNsBase(ns), canEdit: auth.role === 'full' && !auth.guest && !auth.public }, await stConnections(env, ns))); }
           if (path === '/studio/review') { const p = await stProject(env, qf('project')); if (!p) return jsonResp({ error: 'unknown_project' }, 404); await ensureReview(env); const rows = (await env.MIND_DB.prepare('SELECT * FROM studio_review WHERE project=? ORDER BY created').bind(p.id).all()).results || []; return jsonResp({ ok: true, review: rows.map(stReviewRow) }); }
           if (path === '/studio/actions') { const pair = await stAsset(env, qf('asset')); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404); const v = qf('version') ? await stVersion(env, qf('version')) : await stCurrent(env, pair.asset); if (qf('version') && (!v || v.asset !== pair.asset.id)) return jsonResp({ error: 'unknown_version' }, 404); return jsonResp(await stActions(env, pair.project, pair.asset, v)); }
           if (path === '/studio/suggest') { const pair = await stAsset(env, qf('asset')); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404); return jsonResp(await stSuggestPeek(env, pair.project, pair.asset)); }
@@ -24685,10 +24982,18 @@ const AXIOM_WORKER = {
         if (path === '/studio/recipe/run') { const p = await stProject(env, sb.project); if (!p) return jsonResp({ error: 'unknown_project' }, 404); const r = await stRecipeRun(env, p, sb, who); if (!r.error) await stBump(env, p.id); return jsonResp(r, r.status || 200); }
         if (path === '/studio/preservation') { const pair = await stAsset(env, sb.asset); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404); const r = await stPreservation(env, pair.project, pair.asset, sb, who); if (!r.error) await stBump(env, pair.project.id); return jsonResp(r, r.status || 200); }
         if (path === '/studio/recheck') { const pair = await stAsset(env, sb.asset); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404); const r = await stRecheck(env, pair.project, pair.asset); await stBump(env, pair.project.id); return jsonResp(r, r.status || 200); }
+        // p82: connecting Slack or a client's sheet keeps a secret address, so it is a member of staff's step - never a tester link's
+        if (path === '/studio/connections' || path === '/studio/connections/test') {
+          if (auth.guest || auth.public) return jsonResp({ error: 'staff_only', detail: 'Connecting Slack or a Google Sheet is a step for a member of staff. Ask the agency to connect it.' }, 403);
+          if (!sb.ns) return jsonResp({ error: 'missing_ns', detail: 'A connection belongs to one client: give ns.' }, 400);
+          const r = path === '/studio/connections' ? await stConnectionsSet(env, relNs(sb.ns), sb) : await stConnectionsTest(env, relNs(sb.ns)); return jsonResp(r, r.status || 200);
+        }
+        if (path === '/studio/sheet/sync') { const p = await stProject(env, sb.project); if (!p) return jsonResp({ error: 'unknown_project' }, 404); const r = await stSheetSync(env, p); return jsonResp(r, r.status || 200); }
         if (path === '/studio/share' || path === '/studio/share/revoke' || path === '/studio/review/resolve') {
           const p = await stProject(env, sb.project); if (!p) return jsonResp({ error: 'unknown_project' }, 404);
-          if (path === '/studio/share') { const r = await stShareCreate(env, p, sb, who); return jsonResp(r, r.status || 200); }
-          if (path === '/studio/review/resolve') { const r = await stReviewResolve(env, p, sb, who); return jsonResp(r, r.status || 200); }
+          const later = pr => { const q = Promise.resolve(pr).catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(q); };
+          if (path === '/studio/share') { const r = await stShareCreate(env, p, sb, who); if (r.ok) later(stSheetSync(env, p)); return jsonResp(r, r.status || 200); }
+          if (path === '/studio/review/resolve') { const r = await stReviewResolve(env, p, sb, who); if (r.ok) later(stSheetSync(env, p)); return jsonResp(r, r.status || 200); }
           await ensureReview(env); const row = await env.MIND_DB.prepare('SELECT * FROM studio_shares WHERE id=? AND project=?').bind(stClean(sb.id, 24), p.id).first(); if (!row) return jsonResp({ error: 'unknown_share' }, 404);
           await env.MIND_DB.prepare('UPDATE studio_shares SET revoked=1, revoked_by=?, revoked_at=? WHERE id=?').bind(stStr(who, 40), Date.now(), row.id).run();
           await stEvent(env, p.id, 'share', { text: 'Withdrew the review link "' + (row.label || '') + '": it no longer opens.', share: row.id }, who);

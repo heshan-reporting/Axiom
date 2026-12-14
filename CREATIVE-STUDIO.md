@@ -4505,3 +4505,176 @@ kept failing ... Your work is kept" with **Retry render** (`explain` and the job
 unchanged). `tests/studio-journey-browser.mjs` step 6 had been failing on this since images moved to one model (it failed the
 same way on `cc541e6`); its attempt count now follows the one-model policy (two attempts of two requests, as
 `tests/studio-worker.mjs` has it).
+
+## 71. Client review tells the team: Slack, the client's Google Sheet, and a one-press share (build `2026-12-14.studio-p82`, page `?v=r57`; 14 December 2026)
+
+The owner, after the team's first week: "go through the creative studio client sharing process and create a system to send
+notifications on slack regarding the changes requested by the client. Also make the sharing with clients much easier with
+better U.I. Also connect it to a google sheet in this format" (the MCA content calendar: a tab a phase, a column a post, rows
+for the copy, the client's approval, their suggested changes, the updated copy, the imagery and its approval).
+
+Three decisions were the owner's: the Studio fills the sheet and the client still reviews through the link (one-way; the sheet
+is the running record); a new spreadsheet per client, connected once (the live MCA calendar is not touched); Slack hears every
+change request, comment and approval, not a link being opened.
+
+### 71.1 What was there
+
+Client review (s.11, build p11) made a private link per review and showed the client's comments in the project. The team learned
+of a reply only by opening that project. The form sat behind a button, started with nothing ticked, and the made link was a bare
+field. Nothing left the Studio.
+
+### 71.2 Slack
+
+- A comment, a change request or an approval through a link sends one message: what happened, the name the client gave, the
+  client and project, the piece with its channel and version, the link's label, whether a point on the image was marked, the
+  client's words quoted, and a link that opens the project at Client review (`stReviewTell`). The client's words are escaped
+  (`stSlackEsc`), so a reply cannot inject a mention or a link.
+- It is sent after the answer (`ctx.waitUntil`), so Slack being slow or down never slows or fails what the client did. A message
+  that is not delivered leaves a `notify_failed` line in the project's thread.
+- Nothing is sent until a hook is connected for the Studio: KV `slack_webhooks` key `studio:<ns>` (one client) or `studio`
+  (every client), or env `STUDIO_SLACK_WEBHOOK`. The Den's channels (`<ns>`, `_default`, `SLACK_WEBHOOK_URL`) are never used:
+  deploying this build sends nothing anywhere.
+- Opening a link, and a reply the worker refuses (a stale version, no name), send nothing.
+
+### 71.3 The client's Google Sheet
+
+- One spreadsheet per client, one tab per Studio project, one column per shared piece, the calendar's row labels down column A
+  from row 3 (`ST_SHEET_ROWS`): Creative, Status, Platform, Post Copy - Suggestion, Link:, Copy approved/Not approved - Client:,
+  Suggested changes if not approved - Client:, Updated Copy - Curious Minds:, Content Link, Updated copy approved/Not approved -
+  Client:, Imagery - Curious Minds, Imagery approved/Not approved - Client:, Comments or Suggested changes if not approved -
+  Client:, Studio reference.
+- "Post Copy - Suggestion" is the copy of the version first shared (D1 `studio_sheet_first`); "Updated Copy" is the current
+  version's once it differs. A decision reads APPROVED, NOT APPROVED or PENDING APPROVAL. A client decides on a version (words
+  and picture together), so the copy and imagery approval rows carry the same decision. "Content Link" opens the piece in the
+  Studio. Imagery is described in words: the picture itself sits behind the review link and is not embedded.
+- `Status` (LIVE / OFF) and `Link:` (the destination) are the team's rows: the Studio never writes them. The calendar's Approval
+  Chain, Political Party and Targeting rows are not reproduced; the team may add them below, or add columns of their own, and a
+  write leaves both alone (a new piece takes the column after the last one used).
+- The worker cannot hold a Google sign-in, so the write goes through a small Apps Script bound to the client's spreadsheet
+  (`tools/studio-sheet.gs`, deployed as a web app; its four steps are in its header). The worker posts the project's columns
+  (`stSheetPayload`); the script finds the project's tab by a stored id (a renamed tab is still found), writes, and answers the
+  tab's address. An optional shared key (`STUDIO_SHEET_KEY` on the worker, script property `STUDIO_KEY`) refuses anyone else's
+  post.
+- Written when a link is made, when the client replies, when a comment is resolved, when the client opens the link and
+  something changed since the last write (`stSheetSig`), and on **Update the sheet now** (`POST /studio/sheet/sync`). The last
+  write, its outcome and the tab's address are kept (D1 `studio_sheet_sync`) and shown in Client review. A failed write fails
+  nothing else and says the script's own words.
+- One-way. The Studio never reads the sheet: a client who types in it changes nothing in the Studio, and the next write
+  restores the Studio's cells.
+
+### 71.4 Connecting them
+
+`GET /studio/connections?ns=`, `POST /studio/connections {ns, slack?, sheet?}` (an empty string disconnects),
+`POST /studio/connections/test {ns}`. A member of staff does it in Client review, **Connections**; a tester (guest) link is
+answered `staff_only` and is not shown the button. An address must be Slack's or Apps Script's own host and shape
+(`bad_slack_address`, `bad_sheet_address`), is kept in KV without a TTL, and is never returned or shown again.
+
+### 71.5 Sharing, in the page
+
+Client review reads as one guided round (`ReviewView`, styles in the `p82` block of `studio-shell.css`).
+
+- **The head and the track.** Four steps, Shared, Opened, Feedback, Approved (`reviewRound`): each says what it has to say
+  (pieces with the client, views and the last one, how many replies wait for an answer, how many pieces are approved); the one
+  the round is at is marked (`aria-current="step"`), and Feedback turns amber while something waits on the team. Under it, three
+  counts (approved, need your answer or with changes requested, waiting on the client) and, when something is open, **Answer N
+  comments**, which brings the first open comment into view.
+- **Nothing shared yet.** An invitation with the three steps of the flow and **Share for review**.
+- **The composer** (`aria-label="Share for review"`). A tile per piece: its picture, or for a copy-only piece its opening words
+  (`PieceTile`). The ready pieces are ticked; one that is not ready is dashed, says why and opens. **All ready** and **None**.
+  The terms are in plain controls: the round's name, how long the link works (7, 14 or 30 days, a radio group) and a switch for
+  whether the client may approve. A sentence says what the client will get, with the last whole day the link works, beside
+  **Create the link**: the one press.
+- **The made link** (`aria-label="New review link"`). The address with **Copy link**, the message that can be sent as it is
+  with **Copy message**, **Email it** and **Preview as the client**, and "What happens next": they open it, you hear at once
+  (and whether Slack and the sheet are on), you answer here. Preview opens the client page with `&p=1`: the worker reads it with
+  `?peek=1` (not counted as an opening, nothing written) and the page turns every reply control off.
+- **With the client.** A card per shared piece: its tile, where it stands on its current version (`clientStanding`: not opened
+  yet, seen with no reply, comments to answer, changes requested, approved by name, or a new version with no reply yet), a
+  four-step history (Shared, Opened, Replied or Changes, Approved) with the time of the latest, and **Answer** when something
+  is open.
+- **Client replies go to.** A card each for Slack and the Google Sheet: on or off, what it does, the sheet's last write,
+  **Open the sheet**, **Update the sheet now**; **Connections** for staff.
+- **Links.** A row per link: what it shares, who made it and when, its state and expiry, views, **Withdraw**.
+- The panel reads again when the window is looked at. A link `#v=studio&sn=<ns>&sp=<project>[&sa=<piece>]` (what Slack and the
+  sheet carry) opens that project at Client review once and leaves the address clean.
+- **The client page** (`docs/review.html`). A bar that stays in view with the project and how many pieces are approved; a head
+  with the counts (pieces, approved, with changes requested, waiting for you); a card per piece with its number, where it stands
+  in its head, the words as a panel, the conversation as a numbered thread, and replies at least 44px tall; "Your comment was
+  sent to the agency" (or change request, or approval) once it was; a line of thanks when every piece is approved. It fetches no
+  font or script from anywhere, follows the reader's light or dark setting, and keeps to reduced motion.
+
+### 71.6 Test projects
+
+A tester's project is included, so the team can try the whole loop on MCA: its Slack message starts `[TEST]` and its tab is
+named `TEST ...`. `STUDIO_NOTIFY_TESTS=0` leaves test projects out of both.
+
+### 71.7 Not verified here, and the owner's steps
+
+Slack and Google are mocked in every harness: no message has been sent to a real channel and no real spreadsheet has been
+written. The Apps Script runs here against a stand-in spreadsheet (`tests/studio-sheet-script-test.mjs`), not in Google. A
+Google Workspace that does not allow a web app open to "Anyone" would refuse the worker; the route then needs a service account
+instead. The owner's steps, per client: make the spreadsheet, install and deploy the script, make a Slack incoming webhook for
+the channel, paste both under Connections, press Send a test.
+
+Harness: `tests/studio-clientnotify-worker.mjs` (9), `tests/studio-sheet-script-test.mjs` (4),
+`tests/studio-share-browser.mjs` (7; `SHOT=<folder>` keeps a picture of each state).
+
+---
+
+## 72. Hands Off Our Fuel is its own client; no wind turbines (build `2026-12-14.studio-p82`, 14 December 2026)
+
+Asked by the owner on 14 December 2026: Hands Off Our Fuel and the Minerals Council are two campaigns, Hands Off Our Fuel must
+not use the Minerals Council's logo, and no image shows wind turbines.
+
+### 72.1 A campaign becomes a client: `POST /brand/split`
+
+`{from, campaign, to, name?, projects?, carry?, take?, keep?, match?, confirm, reason}` (`brSplit`). A member of staff with a
+full key (a guest or tester link gets 403 `staff_only`). A dry run unless `confirm:true` with a `reason`; the dry run answers a
+`plan` and writes nothing. Refusals: `missing`, `bad_target`, `unknown_campaign` (404), `target_exists` (409),
+`unknown_project`, `unknown_rule`, `reason_required`.
+
+Confirmed, in this order:
+
+1. The campaign's mark files are copied to the new client (`brand/<from>/wordmark/<campaign>...` to `brand/<to>/...`); the first
+   client's copies stay.
+2. The new kit is written (KV `brand_<to>`): the campaign's name without a trailing bracket, the campaign itself with the same
+   id and mark policy, its facts, the banned terms, palette, fonts and platforms. The campaign's wordmark becomes the new
+   client's **logo**. The first client's logo, name, voice and rules are not copied (voice and rules only when they do not name
+   the first client). The kit records `splitFrom {ns, campaign, at, by, reason}`.
+3. The campaign's projects move, ten at a time: mark addresses in every version and draft are rewritten (`stSplitLayout`: the
+   wordmark's client becomes the new one; a layer that drew the first client's logo draws the new client's), a design approval
+   is re-signed when only the address changed (and lapses when a logo was replaced), then the project, its texts, share links,
+   thread, presence and outcomes move, and a `client_moved` event is written. Review links keep working: the client page then
+   names the new client.
+4. Memory moves: the campaign's reference items, its campaign rules, and client-wide rules that name the campaign and not the
+   first client (or are named in `take`). A rule named in `carry` is copied, with why. Everything else stays with the first
+   client: its talking points are not the new client's. Recipes, content sets and artworks of the campaign move.
+5. The campaign and its facts leave the first client's kit.
+
+It is safe to run again: when the new kit already records this split, the second run only sweeps what was made since. The Mind's
+documents are not moved (a Mind is one index per client, and there is no route that re-files a document): they stay in the first
+client's Mind. The Den's desks, the Newsroom's topics and the watched sources are not touched.
+
+The owner's tool is `tools/studio-split.py` (`--from --campaign --to`, `--carry`, `--take`, `--keep`, `--match`, `--project`,
+then `--confirm --reason`): it prints the plan, with each rule's id under moving, carrying or staying.
+
+### 72.2 The page's client list
+
+`CC_SEED` in `docs/index.html` (`CC_SEED_V=4`) has **Hands Off Our Fuel** (`hoof`) as a client of its own, with the campaign
+under it, and the Minerals Council without it. The Studio's own fallback list (`FALLBACK_CLIENTS`) has it too. The page must be
+live before the split runs, or the moved projects have no client to be listed under.
+
+### 72.3 No wind turbines
+
+A rule in the client's memory, task `any`, so it reaches the planner, the inspection and all three image prompts
+(`stArtPrompt`, `stRegionPrompt`, `stFinishedPrompt`) through `stContext`: "Imagery: never show or suggest wind turbines or wind
+farms in any image, photograph, illustration, background or visual direction. Writing about wind energy in copy is not
+affected." Written to the Minerals Council's memory on 14 December 2026 (`fmxnch5bayyv7`); the split carries it to Hands Off Our
+Fuel when it is named in `--carry`. `tools/studio-teach.py` (`--ns --rule --task --campaign`, `--list`, then
+`--confirm --reason`) writes a rule through `/brand/teach` and refuses one already in force.
+
+### 72.4 Not verified here
+
+`/brand/split` has run only in the harness: not against live data, where the number of versions, the file listing's paging and
+the database's limits are larger than any test. Run the dry run first and read the plan. Harness:
+`tests/studio-clientsplit-worker.mjs` (6), `tests/studio-imagery-rule-worker.mjs` (4).

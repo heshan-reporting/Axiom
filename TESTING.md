@@ -2,13 +2,17 @@
 
 This page is for the people running the team's test round of the AXIOM Creative Studio, and for the testers themselves. It
 says how the release goes live, who can do what, where to test, what to try, what costs money, what is known not to work yet,
-and how to report a problem. Release candidate: worker build `2026-12-09.studio-p81`, page release `?v=r56`. Anne's Den has its own releases: release 8 on `claude/den-release` is worker `2026-11-16.studio-p67`, `den.js?v=r52`, `den.css?v=r48` and the five Den part files at `?v=r1`; its harnesses and the owner's steps are in `DEN.md` s.10 and `tests/README.md`. The findings and
+and how to report a problem. Release candidate: worker build `2026-12-14.studio-p82`, page release `?v=r57`. Anne's Den has its own releases: release 8 on `claude/den-release` is worker `2026-11-16.studio-p67`, `den.js?v=r52`, `den.css?v=r48` and the five Den part files at `?v=r1`; its harnesses and the owner's steps are in `DEN.md` s.10 and `tests/README.md`. The findings and
 the evidence behind it are in `CREATIVE-STUDIO.md` s.54 to s.58 (s.56 the p46 audit fixed, s.57 the p47 audit fixed, s.58 the UI
 debt closed); the round's
 cases for people are Part B of `prompts/studio-rc-team-test.md`. Build ids carry the date the build was made; p46 and p47 were
 stamped with dates ahead of their commits, so from p48 on the date is the commit's and only the `pNN` number orders builds.
 
 ## The owner's release steps (in this order, from the Mac)
+
+After p82 is live there is one more step, once: Hands Off Our Fuel becomes a client of its own (`CREATIVE-STUDIO.md` s.72).
+Deploy the worker, push the page, then run `tools/studio-split.py --from mca --campaign hoof --to hoof` (a dry run: read the
+plan), then the same with `--confirm --reason "..."`. Until then Hands Off Our Fuel is listed as a client with nothing in it.
 
 1. `tools/deploy-worker.sh --dry-run`, then `tools/deploy-worker.sh`. It refuses a worker with no access key and fails unless the
    live worker answers the new deploy token.
@@ -94,6 +98,10 @@ Two briefs to paste (synthetic):
    direction lead to copy.
 5. **Client review link.** In Review, share one approved tile (14 days by default, at most 30). Open the link on a phone, comment
    with a pin, approve with a name. Check: the agency's thread says "through the review link ... name as given, not verified".
+   From p82 the form opens with the ready pieces ticked and says in a sentence what the client will get; the made link comes
+   with a message, an email and **Preview as the client**; Client review then shows the round's four steps (Shared, Opened,
+   Feedback, Approved), a history per piece and **Answer** where something is open. If Slack or the client's sheet is connected
+   for the client, the comment and the approval arrive there too (`CREATIVE-STUDIO.md` s.71).
 6. **A guest link on a live client.** With a tester link, open an MCA project. Check: "read-only for a guest link"; nothing
    can be written there.
 7. **Express build end to end** (new in p74; paid, about the same model requests as journey 4, no images): New project. The

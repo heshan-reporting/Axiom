@@ -8,49 +8,101 @@
 <title>Creative review</title>
 <style>
   /* A client's review page: private, focused, no agency internals. The link's token travels in the URL fragment (never
-     sent to a server by the browser) and in a request header to the review endpoints only. */
-  :root { --bg: #f6f4ef; --card: #ffffff; --ink: #16181b; --dim: #5d636b; --line: #e2ded5; --acc: #0e6a6e; --warn: #9a5b00; --bad: #a3271c; --ok: #1f7a3f; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #111417; --card: #1a1e22; --ink: #eceae4; --dim: #a4aab1; --line: #2c3238; --acc: #4fb3b6; --warn: #e2a64a; --bad: #ef7a6c; --ok: #6cc98d; } }
+     sent to a server by the browser) and in a request header to the review endpoints only.
+     p82 (14 December 2026): a bar that says how far the review is, a card per piece with where it stands in its head, the
+     words as a panel, the conversation as a thread, and replies sized for a thumb. No font or script is fetched from anywhere. */
+  :root { --bg: #f4f2ec; --card: #ffffff; --soft: #f3f1ea; --ink: #14171a; --dim: #565c64; --line: #e1ddd3; --acc: #0d6165; --acc-ink: #ffffff; --warn: #8a5200; --warn-bg: #fcf1dd; --bad: #a3271c; --ok: #1a6e39; --ok-bg: #e4f3e9;
+    --sh: 0 1px 2px rgba(20,23,26,.05), 0 10px 28px rgba(20,23,26,.07); --r: 14px; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f1215; --card: #181c20; --soft: #1f2428; --ink: #eceae4; --dim: #a7adb4; --line: #2b3137; --acc: #56bdc0; --acc-ink: #06181a; --warn: #e6ad55; --warn-bg: #2b2212; --bad: #ef7a6c; --ok: #6fcf92; --ok-bg: #14271b; --sh: 0 1px 2px rgba(0,0,0,.4), 0 10px 28px rgba(0,0,0,.35); } }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
-  header { padding: 20px 16px 8px; max-width: 1100px; margin: 0 auto; }
-  header h1 { font-size: 20px; margin: 0 0 4px; }
-  .dim { color: var(--dim); font-size: 13px; }
-  main { max-width: 1100px; margin: 0 auto; padding: 8px 16px 48px; display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
-  @media (max-width: 760px) { .card { grid-template-columns: minmax(0, 1fr); } }
-  .card h2 { font-size: 16px; margin: 0; }
-  .stage { position: relative; border-radius: 6px; overflow: hidden; background: #0001; cursor: crosshair; }
+  [hidden] { display: none !important; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  .wrap, header, .sum, .who, main, .done { max-width: 1120px; margin-left: auto; margin-right: auto; padding-left: 20px; padding-right: 20px; }
+  .top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .top-in { max-width: 1120px; margin: 0 auto; padding: 10px 20px; display: flex; gap: 14px; align-items: center; font-size: 13px; }
+  .top-t { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .prog { flex: 1; min-width: 60px; height: 6px; border-radius: 6px; background: var(--line); overflow: hidden; }
+  .prog i { display: block; height: 100%; width: 0; border-radius: 6px; background: var(--ok); transition: width .35s ease; }
+  .top-n { color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  header { padding-top: 32px; padding-bottom: 6px; }
+  .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--acc); margin-bottom: 6px; }
+  header h1 { font-size: clamp(24px, 3.4vw, 34px); line-height: 1.15; letter-spacing: -.02em; margin: 0 0 10px; font-weight: 700; }
+  .dim { color: var(--dim); font-size: 14px; }
+  header .dim { max-width: 70ch; font-size: 15px; }
+  .sum { padding-top: 14px; padding-bottom: 6px; display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; }
+  .stat { display: inline-flex; gap: 8px; align-items: baseline; padding: 10px 16px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); font-size: 14px; color: var(--dim); }
+  .stat b { font-size: 22px; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .stat.ok b { color: var(--ok); } .stat.warn b { color: var(--warn); } .stat.you { border-color: var(--acc); } .stat.you b { color: var(--acc); }
+  .done { margin-top: 12px; }
+  .done > div { padding: 16px 18px; border-radius: var(--r); background: var(--ok-bg); border: 1px solid var(--ok); color: var(--ok); font-weight: 650; }
+  .who { padding-top: 14px; padding-bottom: 4px; display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; }
+  .who label { font-size: 14px; }
+  .who input { max-width: 300px; background: var(--card); }
+  main { padding-top: 18px; padding-bottom: 72px; display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh); overflow: hidden; scroll-margin-top: 64px; }
+  .card.ok { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); }
+  .card.warn { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+  .card-head { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .card-head .num { flex: none; display: grid; place-items: center; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 10px; background: var(--soft); color: var(--dim); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .card.ok .card-head .num { background: var(--ok-bg); color: var(--ok); } .card.warn .card-head .num { background: var(--warn-bg); color: var(--warn); }
+  .card-head .ttl { display: flex; flex-direction: column; min-width: 0; margin-right: auto; }
+  .card h2 { font-size: 18px; line-height: 1.25; margin: 0; letter-spacing: -.01em; }
+  .card-head .stand { font-size: 14px; color: var(--dim); }
+  .card-body { display: grid; gap: 22px; padding: 20px; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+  @media (max-width: 820px) { .card-body { grid-template-columns: minmax(0, 1fr); padding: 16px; } .card-head { padding: 14px 16px; } header { padding-top: 22px; } }
+  .stage { position: relative; border-radius: 10px; overflow: hidden; background: var(--soft); cursor: crosshair; border: 1px solid var(--line); }
   .stage img { display: block; width: 100%; height: 100%; object-fit: contain; }
-  .pin { position: absolute; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 50%; background: var(--acc); color: #fff; font: 600 12px/24px sans-serif; text-align: center; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
-  .pin.pending { background: transparent; border: 2px dashed var(--acc); box-shadow: none; color: var(--acc); }
+  .hint { margin-top: 8px; font-size: 13px; color: var(--dim); }
+  .pin { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px; border-radius: 50%; background: var(--acc); color: var(--acc-ink); font: 700 12px/26px sans-serif; text-align: center; box-shadow: 0 0 0 2px #fff, 0 2px 8px rgba(0,0,0,.35); pointer-events: none; }
+  .pin.pending { background: transparent; border: 2px dashed var(--acc); box-shadow: none; color: var(--acc); line-height: 22px; }
   .pin.resolved { background: var(--dim); }
-  .copy { border-left: 3px solid var(--line); padding-left: 10px; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
-  .copy b { display: block; font-size: 12px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-top: 6px; }
-  ol.comments { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; }
-  .chip { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--dim); }
-  .chip.ok { color: var(--ok); border-color: var(--ok); } .chip.warn { color: var(--warn); border-color: var(--warn); } .chip.bad { color: var(--bad); border-color: var(--bad); }
-  textarea, input { width: 100%; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+  .copy { border-radius: 10px; background: var(--soft); border: 1px solid var(--line); padding: 4px 18px 16px; font-size: 16px; line-height: 1.55; min-width: 0; overflow-wrap: anywhere; }
+  .copy b { display: block; font-size: 11px; color: var(--dim); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; margin: 14px 0 3px; }
+  ol.comments { list-style: none; counter-reset: c; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 15px; }
+  ol.comments li { counter-increment: c; position: relative; padding: 10px 12px 10px 42px; border-radius: 10px; background: var(--soft); border: 1px solid var(--line); }
+  ol.comments li::before { content: counter(c); position: absolute; left: 10px; top: 10px; width: 22px; height: 22px; border-radius: 50%; background: var(--acc); color: var(--acc-ink); font: 700 11px/22px sans-serif; text-align: center; }
+  .chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); background: var(--card); white-space: nowrap; }
+  .chip.ok { color: var(--ok); border-color: var(--ok); background: var(--ok-bg); } .chip.warn { color: var(--warn); border-color: var(--warn); background: var(--warn-bg); } .chip.bad { color: var(--bad); border-color: var(--bad); }
+  textarea, input { width: 100%; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; transition: border-color .15s ease, box-shadow .15s ease; }
+  textarea { resize: vertical; min-height: 92px; }
+  textarea:focus, input:focus { outline: none; border-color: var(--acc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 22%, transparent); }
+  textarea:disabled { background: var(--soft); }
   .acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  button { font: inherit; font-weight: 600; border-radius: 6px; padding: 8px 12px; border: 1px solid var(--acc); background: var(--acc); color: #fff; cursor: pointer; }
+  button { font: inherit; font-size: 15px; font-weight: 650; min-height: 44px; border-radius: 10px; padding: 0 14px; border: 1.5px solid var(--acc); background: var(--acc); color: var(--acc-ink); cursor: pointer; transition: filter .15s ease, background .15s ease, box-shadow .15s ease; }
+  button:not(:disabled):hover { filter: brightness(1.08); box-shadow: 0 2px 10px color-mix(in srgb, var(--acc) 30%, transparent); }
+  button:focus-visible { outline: 3px solid color-mix(in srgb, var(--acc) 45%, transparent); outline-offset: 2px; }
   button.ghost { background: transparent; color: var(--acc); }
+  button.ghost:not(:disabled):hover { background: color-mix(in srgb, var(--acc) 9%, transparent); filter: none; box-shadow: none; }
   button:disabled { opacity: .45; cursor: not-allowed; }
-  .msg { padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); }
+  .acts .dim { flex-basis: 100%; font-size: 13px; }
+  .msg { padding: 14px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
   .msg.bad { border-color: var(--bad); color: var(--bad); }
-  .side { display: grid; gap: 10px; align-content: start; }
-  .who { max-width: 1100px; margin: 0 auto; padding: 0 16px; display: flex; gap: 8px; align-items: center; }
-  .who input { max-width: 280px; }
+  .side { display: grid; gap: 12px; align-content: start; min-width: 0; }
+  .banner { max-width: 1080px; margin: 12px auto 0; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--warn); color: var(--warn); background: var(--warn-bg); font-size: 14px; font-weight: 600; }
+  [role=status] { min-height: 20px; }
+  .sent { color: var(--ok); font-weight: 650; }
+  .skel { height: 220px; border-radius: var(--r); background: linear-gradient(90deg, var(--soft), var(--card), var(--soft)); background-size: 200% 100%; animation: shine 1.4s linear infinite; border: 1px solid var(--line); }
+  @keyframes shine { to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .skel { animation: none; } .prog i, button, textarea, input { transition: none; } }
 </style>
 </head>
 <body>
-<header><h1 id="title">Creative review</h1><div class="dim" id="sub">Loading...</div></header>
+<div class="banner" id="preview" hidden>Preview: this is the page as the client will see it. Nothing can be sent from here, and it is not counted as the client opening the link.</div>
+<div class="top" id="top" hidden><div class="top-in"><span class="top-t" id="topt"></span><span class="prog" aria-hidden="true"><i id="progi"></i></span><span class="top-n" id="topn"></span></div></div>
+<header><div class="eyebrow">Private review</div><h1 id="title">Creative review</h1><div class="dim" id="sub">Loading...</div></header>
+<div class="sum" id="sum" aria-live="polite"></div>
+<div class="done" id="done" hidden><div>Everything on this link is approved. Thank you: the agency can see your approvals.</div></div>
 <div class="who"><label class="dim" for="name">Your name, shown to the agency with your comments</label><input id="name" autocomplete="name" placeholder="e.g. Tania"></div>
-<main id="main" aria-live="polite"></main>
+<main id="main" aria-live="polite"><div class="skel" aria-hidden="true"></div></main>
 <script>
 (function () {
   'use strict';
   var params = new URLSearchParams(location.hash.slice(1));
   var TOKEN = params.get('t') || '';
+  /* p82: the agency's own preview (&p=1) reads the same page, is not counted as the client opening it, and cannot reply */
+  var PREVIEW = params.get('p') === '1';
+  if (PREVIEW) { document.getElementById('preview').hidden = false; document.querySelector('.who').hidden = true; }
   /* S28: the page talks only to AXIOM's worker (or a local one while developing). A link that names another server is not followed:
      otherwise anyone could dress this agency page with their own pictures and approve buttons. */
   var DEFAULT_BASE = 'https://newsaus.heshan-998.workers.dev';
@@ -60,7 +112,7 @@
   var main = document.getElementById('main'), nameEl = document.getElementById('name');
   try { nameEl.value = sessionStorage.getItem('review_name') || ''; } catch (e) {}
   nameEl.addEventListener('input', function () { try { sessionStorage.setItem('review_name', nameEl.value); } catch (e) {} });
-  var pending = {}, blobs = {};
+  var pending = {}, blobs = {}, sent = {};
   function el(tag, attrs, kids) { var n = document.createElement(tag); Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') n.textContent = attrs[k]; else if (k === 'on') Object.keys(attrs.on).forEach(function (e) { n.addEventListener(e, attrs.on[e]); }); else n.setAttribute(k, attrs[k]); }); (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); }); return n; }
   function api(path, body) {
     return fetch(BASE + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Review-Token': TOKEN }, body: JSON.stringify(body) } : { headers: { 'X-Review-Token': TOKEN } })
@@ -72,21 +124,28 @@
   }
   function fail(e) { main.innerHTML = ''; main.appendChild(el('div', { class: 'msg bad', role: 'alert', text: e.message || String(e) })); }
   var data = null;
-  function load() { if (OTHER) return fail(new Error('This link points at another server (' + OTHER + '), so it was not opened. Only the agency\'s own links work here: ask them for a new one.')); if (!TOKEN) return fail(new Error('This page needs the private link the agency sent you.')); api('/review/get').then(function (d) { data = d; draw(); }).catch(fail); }
+  function load() { if (OTHER) return fail(new Error('This link points at another server (' + OTHER + '), so it was not opened. Only the agency\'s own links work here: ask them for a new one.')); if (!TOKEN) return fail(new Error('This page needs the private link the agency sent you.')); api('/review/get' + (PREVIEW ? '?peek=1' : '')).then(function (d) { data = d; draw(); }).catch(fail); }
   function aest(ts) { try { return new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', day: 'numeric', month: 'short' }).format(new Date(ts)); } catch (e) { return ''; } }
   function draw() {
     var d = data; document.getElementById('title').textContent = d.client + ': ' + d.project;
     document.title = 'Review: ' + d.project;
     document.getElementById('sub').textContent = (d.campaign ? d.campaign + ' - ' : '') + d.note + (d.expires ? ' This link works until ' + aest(d.expires) + '.' : '');
+    var sum = document.getElementById('sum'); sum.innerHTML = '';
+    var okN = 0, chN = 0, waitN = 0, n = d.assets.length; d.assets.forEach(function (a) { if (a.decision && a.decision.kind === 'approve') okN++; else if (a.decision && a.decision.kind === 'changes') chN++; else if (a.state === 'ready') waitN++; });
+    var stat = function (cls, num, words) { return el('span', { class: 'stat' + (cls ? ' ' + cls : '') }, [el('b', { text: String(num) }), ' ' + words]); };
+    if (n) { sum.appendChild(stat('', n, 'piece' + (n === 1 ? '' : 's'))); sum.appendChild(stat('ok', okN, 'approved')); sum.appendChild(stat(chN ? 'warn' : '', chN, 'with changes requested')); sum.appendChild(stat(waitN ? 'you' : '', waitN, 'waiting for you')); }
+    /* the bar that stays in view: whose review it is and how far it has come */
+    document.getElementById('top').hidden = !n; document.getElementById('topt').textContent = d.project; document.getElementById('progi').style.width = (n ? Math.round(okN / n * 100) : 0) + '%'; document.getElementById('topn').textContent = okN + ' of ' + n + ' approved';
+    document.getElementById('done').hidden = !(n && okN === n);
     main.innerHTML = '';
-    d.assets.forEach(function (a) { main.appendChild(card(a)); });
+    d.assets.forEach(function (a, i) { main.appendChild(card(a, i, n)); });
     if (!d.assets.length) main.appendChild(el('div', { class: 'msg', text: 'Nothing is shared on this link.' }));
   }
-  function card(a) {
+  function card(a, i, n) {
     var left = el('div'), side = el('div', { class: 'side' });
-    var c = el('section', { class: 'card', 'aria-label': a.title }, [left, side]);
-    side.appendChild(el('h2', { text: a.title }));
-    side.appendChild(el('div', { class: 'dim', text: (a.format || '') + (a.version ? ' - version ' + a.version.n : '') }));
+    var kind = a.decision ? (a.decision.kind === 'approve' ? ' ok' : ' warn') : '';
+    var head = el('div', { class: 'card-head' }, [el('span', { class: 'num', 'aria-hidden': 'true', text: (i + 1) + ' / ' + n }), el('div', { class: 'ttl' }, [el('h2', { text: a.title }), el('div', { class: 'dim', text: (a.format || '') + (a.version ? ' - version ' + a.version.n : '') })])]);
+    var c = el('section', { class: 'card' + kind, 'aria-label': a.title }, [head, el('div', { class: 'card-body' }, [left, side])]);
     if (a.state !== 'ready') { left.appendChild(el('div', { class: 'msg', text: a.note })); }
     else if (a.image) {
       var stage = el('div', { class: 'stage', title: 'Click to point at something, then write your comment' });
@@ -96,14 +155,16 @@
       image(a.image).then(function (u) { img.src = u; }).catch(function () { stage.appendChild(el('div', { class: 'msg bad', text: 'The image could not be loaded.' })); });
       a.comments.filter(function (cm) { return cm.kind !== 'approve'; }).forEach(function (cm, i) { if (cm.pin) { var p = el('span', { class: 'pin' + (cm.status === 'resolved' ? ' resolved' : ''), text: String(i + 1) }); p.style.left = cm.pin.x + '%'; p.style.top = cm.pin.y + '%'; stage.appendChild(p); } });
       if (pending[a.id]) { var pp = el('span', { class: 'pin pending', text: '+' }); pp.style.left = pending[a.id].x + '%'; pp.style.top = pending[a.id].y + '%'; stage.appendChild(pp); }
-      stage.addEventListener('click', function (e) { var r = stage.getBoundingClientRect(); pending[a.id] = { x: Math.round((e.clientX - r.left) / r.width * 1000) / 10, y: Math.round((e.clientY - r.top) / r.height * 1000) / 10 }; draw(); });
+      if (!PREVIEW) left.appendChild(el('div', { class: 'hint', text: 'Click the image to point at something, then write your comment.' }));
+      stage.addEventListener('click', function (e) { if (PREVIEW) return; delete sent[a.id]; var r = stage.getBoundingClientRect(); pending[a.id] = { x: Math.round((e.clientX - r.left) / r.width * 1000) / 10, y: Math.round((e.clientY - r.top) / r.height * 1000) / 10 }; draw(); });
     }
     if (a.state === 'ready' && a.copy) {
       var cp = el('div', { class: 'copy' });
       [['headline', 'Headline'], ['support', 'Supporting line'], ['cta', 'Call to action'], ['caption', 'Caption']].forEach(function (f) { if (a.copy[f[0]]) { cp.appendChild(el('b', { text: f[1] })); cp.appendChild(el('div', { text: a.copy[f[0]] })); } });
       (a.image ? side : left).appendChild(cp);
     }
-    if (a.decision) side.appendChild(el('div', {}, [el('span', { class: 'chip ' + (a.decision.kind === 'approve' ? 'ok' : 'warn'), text: a.decision.kind === 'approve' ? 'approved by ' + a.decision.author : 'changes requested by ' + a.decision.author }), ' on this version']));
+    if (a.decision) head.appendChild(el('div', { class: 'stand' }, [el('span', { class: 'chip ' + (a.decision.kind === 'approve' ? 'ok' : 'warn'), text: a.decision.kind === 'approve' ? 'approved by ' + a.decision.author : 'changes requested by ' + a.decision.author }), ' on this version']));
+    else if (a.state === 'ready' && !PREVIEW) head.appendChild(el('div', { class: 'stand' }, [el('span', { class: 'chip', text: 'your review' })]));
     var shown = a.comments.filter(function (cm) { return cm.kind !== 'approve'; });
     if (shown.length) {
       var ol = el('ol', { class: 'comments' });
@@ -115,18 +176,19 @@
     }
     if (a.state === 'ready') {
       var ta = el('textarea', { rows: '3', 'aria-label': 'Comment on ' + a.title, placeholder: !a.image ? 'Your comment on this copy' : pending[a.id] ? 'Your comment about the marked point' : 'Your comment (click the image first to point at something)' });
-      var msg = el('div', { class: 'dim', role: 'status' });
-      var post = function (path, body, done) { var who = nameEl.value.trim(); if (!who) { msg.textContent = 'Add your name above, so the agency knows who said it.'; nameEl.focus(); return; } msg.textContent = 'Sending...'; api(path, Object.assign({ asset: a.id, version: a.version.id, author: who }, body)).then(function () { delete pending[a.id]; done && done(); load(); }).catch(function (e) { msg.textContent = e.message; if (e.code === 'stale_version' || e.code === 'in_revision') load(); }); };
-      var bComment = el('button', { class: 'ghost', on: { click: function () { if (!ta.value.trim()) { msg.textContent = 'Write the comment first.'; return; } post('/review/comment', { text: ta.value, pin: pending[a.id] || null }); } } }, ['Add comment']);
-      var bChanges = el('button', { class: 'ghost', on: { click: function () { if (!ta.value.trim()) { msg.textContent = 'Say what should change.'; return; } post('/review/decision', { decision: 'changes', text: ta.value }); } } }, ['Request changes']);
+      var msg = el('div', { class: sent[a.id] ? 'sent' : 'dim', role: 'status', text: sent[a.id] || '' });
+      var post = function (path, body, done) { var who = nameEl.value.trim(); if (!who) { msg.textContent = 'Add your name above, so the agency knows who said it.'; nameEl.focus(); return; } msg.textContent = 'Sending...'; api(path, Object.assign({ asset: a.id, version: a.version.id, author: who }, body)).then(function () { delete pending[a.id]; sent[a.id] = done || 'Sent to the agency.'; load(); }).catch(function (e) { msg.textContent = e.message; if (e.code === 'stale_version' || e.code === 'in_revision') load(); }); };
+      var bComment = el('button', { class: 'ghost', on: { click: function () { if (!ta.value.trim()) { msg.textContent = 'Write the comment first.'; return; } post('/review/comment', { text: ta.value, pin: pending[a.id] || null }, 'Your comment was sent to the agency.'); } } }, ['Add comment']);
+      var bChanges = el('button', { class: 'ghost', on: { click: function () { if (!ta.value.trim()) { msg.textContent = 'Say what should change.'; return; } post('/review/decision', { decision: 'changes', text: ta.value }, 'Your change request was sent to the agency.'); } } }, ['Request changes']);
       var acts = el('div', { class: 'acts' }, [bComment, bChanges]);
       if (data.allowApprove) {
-        var bApprove = el('button', { on: { click: function () { if (confirm('Approve version ' + a.version.n + ' of ' + a.title + ' exactly as shown?')) post('/review/decision', { decision: 'approve', text: ta.value }); } } }, ['Approve version ' + a.version.n]);
+        var bApprove = el('button', { on: { click: function () { if (confirm('Approve version ' + a.version.n + ' of ' + a.title + ' exactly as shown?')) post('/review/decision', { decision: 'approve', text: ta.value }, 'Your approval was sent to the agency.'); } } }, ['Approve version ' + a.version.n]);
         if (!a.agencyApproved) { bApprove.disabled = true; bApprove.title = 'The agency is still finishing its own review of this version'; }
         if (a.decision && a.decision.kind === 'approve') bApprove.disabled = true;
         acts.appendChild(bApprove);
         if (!a.agencyApproved) acts.appendChild(el('span', { class: 'dim', text: 'Approval opens when the agency has finished its own review.' }));
       }
+      if (PREVIEW) { Array.prototype.forEach.call(acts.querySelectorAll('button'), function (b) { b.disabled = true; b.title = 'Preview only: nothing is sent from here'; }); ta.disabled = true; ta.placeholder = 'Preview only'; }
       side.appendChild(ta); side.appendChild(acts); side.appendChild(msg);
     }
     return c;
