@@ -4457,9 +4457,11 @@ async function engineArtwork(env, body, who) {
   const id = engId('a');
   const title = String(body.title || 'Artwork').slice(0, 200);
   const meta = body.meta && typeof body.meta === 'object' ? body.meta : {};
+  // a house reference (15 December 2026): meta.house is true or absent, never another value, and says who flagged it and when
+  if (meta.house === true || meta.house === 'true' || meta.house === 1) { meta.house = true; meta.houseSet = { by: String(who || '').slice(0, 40), at: Date.now() }; } else { delete meta.house; delete meta.houseSet; }
   // the Mind document may go to the client's creative shelf (<ns>_creative) so only the creative surfaces retrieve it
   const mindNs = engineMindNs(ns, body.mindNs); if (mindNs !== ns) meta.mindNs = mindNs;
-  const d = await engineDescribe(env, body.imageB64, mime, title + ' ' + jsonFit(meta, 300));
+  const d = await engineDescribe(env, body.imageB64, mime, title + ' ' + jsonFit(Object.assign({}, meta, { house: undefined, houseSet: undefined }), 300));   // the flag is filing data, not something to describe
   const key = 'art/' + ns + '/' + id;
   await env.MIND_DOCS.put(key, buf, { httpMetadata: { contentType: mime } });
   // the image is kept whether or not the describer answered: an undescribed artwork is still findable by
@@ -4470,6 +4472,7 @@ async function engineArtwork(env, body, who) {
   await env.MIND_DB.prepare('INSERT INTO engine_art(id,ns,title,key,mime,description,meta,docId,who,created) VALUES(?,?,?,?,?,?,?,?,?,?)')
     .bind(id, ns, title, key, mime, description, jsonFit(meta, 2000), docId, String(who || '').slice(0, 40), Date.now()).run();
   const out = { id, ns, title, key, description, model: d.model || '', docId, described: !!d.ok, url: '/engine/art?id=' + id };
+  if (meta.house) out.house = true;
   if (!d.ok) out.warning = 'stored, but not described: ' + (d.detail || d.error) + (d.error === 'gemini_not_configured' ? ' (set GEMINI_KEY on the worker)' : '') + '. POST /engine/artwork/describe {id} retries.';
   return out;
 }
@@ -4496,11 +4499,33 @@ async function engineArtworkDescribe(env, id) {
   const bytes = new Uint8Array(await obj.arrayBuffer());
   let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   const meta = pjs(row.meta, {});
-  const d = await engineDescribe(env, btoa(bin), row.mime, row.title + ' ' + jsonFit(meta, 300));
+  const d = await engineDescribe(env, btoa(bin), row.mime, row.title + ' ' + jsonFit(Object.assign({}, meta, { house: undefined, houseSet: undefined }), 300));
   if (!d.ok) throw new Error(d.error + (d.detail ? ': ' + d.detail : ''));
   const docId = await engineArtworkDoc(env, engineMindNs(row.ns, meta.mindNs), id, row.title, row.key, d.description, meta);
   await env.MIND_DB.prepare('UPDATE engine_art SET description=?, docId=? WHERE id=?').bind(d.description, docId || row.docId || '', id).run();
   return { id, ns: row.ns, title: row.title, description: d.description, model: d.model, docId: docId || row.docId || '', described: true };
+}
+/** Flag (or unflag) artwork already in a client's memory as a house reference: the pictures the Studio attaches for a project
+ *  that has no reference picture of its own (stHouseArt). Every id must be this client's; one that is not, or is unknown,
+ *  refuses the whole request and nothing is written. */
+async function engineArtworkHouse(env, ns, ids, house, who) {
+  await ensureEngine(env);
+  const rows = [];
+  for (const id of ids) {
+    const row = await env.MIND_DB.prepare('SELECT id, ns, title, description, meta FROM engine_art WHERE id=?').bind(id).first();
+    if (!row) return { status: 404, body: { ok: false, error: 'unknown_artwork', detail: 'No artwork ' + id + ' is on file; nothing was changed.' } };
+    if (String(row.ns || '') !== ns) return { status: 403, body: { ok: false, error: 'artwork_not_owned', detail: 'The artwork ' + id + ' is not in the memory of ' + ns + '; nothing was changed.' } };
+    rows.push(row);
+  }
+  const out = [];
+  for (const row of rows) {
+    const meta = pjs(row.meta, {}) || {}; const was = meta.house === true;
+    if (house) { meta.house = true; if (!was) meta.houseSet = { by: String(who || '').slice(0, 40), at: Date.now() }; } else { delete meta.house; delete meta.houseSet; }
+    if (was !== house) await env.MIND_DB.prepare('UPDATE engine_art SET meta=? WHERE id=?').bind(jsonFit(meta, 2000), row.id).run();
+    out.push({ id: row.id, title: row.title, campaign: String(meta.campaign || ''), house, changed: was !== house, described: !/^\[not yet described\]/.test(String(row.description || '')) });
+  }
+  const undescribed = out.filter(a => house && !a.described);
+  return { status: 200, body: Object.assign({ ok: true, ns, house, artworks: out, changed: out.filter(a => a.changed).length }, undescribed.length ? { warning: undescribed.length + ' of them ' + (undescribed.length === 1 ? 'is' : 'are') + ' not described yet and will not be attached until ' + (undescribed.length === 1 ? 'it is' : 'they are') + ' (POST /engine/artwork/describe).' } : {}) };
 }
 
 // ==============================================================================
@@ -15907,6 +15932,8 @@ async function stCompileContext(env, p, opts) {
     const keepIds = new Set(pack.rows.map(r => r.id)); const all = refs;
     refs = { text: pack.text, rows: pack.rows, images: (all.images || []).filter(im => keepIds.has(im.ref)), used: (all.used || []).filter(u => keepIds.has(u.id)),
       unanalysed: pack.rows.filter(r => !r.analysis || r.analysis.error).map(r => r.name + (r.analysis && r.analysis.error ? ' (' + r.analysis.error + ')' : '')), excluded: pack.record.excluded };
+    // house references: what the bundle found, kept only as far as the pack kept it (a pack of none or of chosen ids leaves them out)
+    if (all.house) refs.house = Object.assign({}, all.house, { attached: (all.house.attached || []).filter(h => refs.images.some(im => im.ref === h.id)) });
   }
   if (opts.art) mem = await stArtMemory(env, p.ns, opts.art, p.campaign);
   const kit = ctx.kit; const camp = ctx.block.campaign || (kit.campaigns || []).find(c => c.id === p.campaign) || null;
@@ -15928,6 +15955,7 @@ async function stCompileContext(env, p, opts) {
   if (exs.unclassified) omitted.push({ what: 'examples', text: exs.unclassified + ' document' + (exs.unclassified === 1 ? '' : 's') + ' of copy or outcomes', why: 'nobody classified them as approved or rejected: not used until they are (GET /mind/unclassified)' });
   if (exs.otherCampaign) omitted.push({ what: 'examples', text: exs.otherCampaign + ' example' + (exs.otherCampaign === 1 ? '' : 's'), why: 'from another campaign: another campaign\'s work is not this one\'s example' });
   if (mem.otherCampaigns) omitted.push({ what: 'artwork', text: mem.otherCampaigns + ' catalogued artwork' + (mem.otherCampaigns === 1 ? '' : 's'), why: 'from other campaigns: another campaign\'s look is not this one\'s identity' });
+  if (refs.house && refs.house.why === 'new_concept' && !(pack && pack.mode === 'none')) omitted.push({ what: 'house reference pictures', text: refs.house.held + ' on file in the artwork memory', why: 'the brief asks for a new AI concept (' + (refs.house.from === 'field' ? 'set on the brief' : 'in its words') + '): the house look is not the starting point, so none is attached' });
   const sections = [{ id: 'kit', chars: ctx.block.text.length, what: 'voice, standing rules, campaign wording, approved facts, banned terms' }, { id: 'examples', chars: Math.max(0, ctx.text.length - ctx.block.text.length - ctx.rules.copy.text.length), what: 'approved examples from the creative shelf' }, { id: 'corrections', chars: ctx.rules.copy.text.length + (ctx.rules.tiles.ids.some(id => ctx.rules.copy.ids.indexOf(id) < 0) ? ctx.rules.tiles.text.length : 0), what: 'learned corrections' }, { id: 'identity', chars: identityText.length, what: 'campaign identity, palette, fonts, mark placement' }, { id: 'references', chars: pack ? pack.text.length : refs.text.length, what: 'the reference pack' }, { id: 'artMemory', chars: mem.text.length, what: 'catalogued past artwork' }].filter(s => s.chars > 0);
   const manifest = { v: 1, build: AXIOM_BUILD, stage: opts.stage || '', at: Date.now(), ns: p.ns, client: ctx.client, campaign: cid,
     kit: { name: kit.name || '', updated: kit.updated || 0, voice: !!kit.voice, standingRules: String(kit.rules || '').split(/\n+/).filter(s => s.trim()).length, identity: camp ? stStr(camp.identity, 200) : '', policy: camp ? (camp.logoPolicy || 'logo') : (kit.hasLogo ? 'logo' : 'none'), facts: ctx.block.facts.map(f => ({ id: f.id, text: stStr(f.text, 100), source: stStr(f.source, 60), campaign: f.campaign || '' })).slice(0, 40), banned: ctx.block.banned.map(b => b.term).slice(0, 60) },
@@ -15938,6 +15966,8 @@ async function stCompileContext(env, p, opts) {
     placement: placement ? { basis: placement.basis, corner: placement.corner, confidence: placement.confidence, mandatory: !!placement.mandatory, evidence: placement.evidence.length, exceptions: placement.exceptions.length } : null,
     marks: { policy: camp ? (camp.logoPolicy || 'logo') : 'logo', logoOnFile: !!kit.hasLogo, wordmarkOnFile: !!(camp && camp.hasWordmark) },
     omitted: omitted.slice(0, 40), sections, models: ctx.snapshot.models };
+  // house references that reached the model as pictures, by artwork id (also among references.attached, purpose 'house')
+  if (manifest.references && refs.house && (refs.house.attached || []).length) manifest.references.house = refs.house.attached.map(h => ({ id: h.id, name: h.name, campaign: h.campaign || '' }));
   return { ctx, refs, pack, mem, placement, identityText, manifest };
 }
 // -- the claim ledger: every figure and quotation in a source, tied to its passage ---------------------
@@ -18078,6 +18108,10 @@ function stBriefNorm(b) {
   if (b.campaignMode != null) out.campaignMode = ['existing', 'new', 'standalone', 'detect'].indexOf(b.campaignMode) >= 0 ? b.campaignMode : 'existing';
   if (b.topics != null) out.topics = (Array.isArray(b.topics) ? b.topics : []).map(t => stStr(t, 100)).filter(Boolean).slice(0, 12);
   if (b.production != null) out.production = b.production && typeof b.production === 'object' && (b.production.mode === 'editable' || b.production.mode === 'finished') ? { mode: b.production.mode, at: Number(b.production.at) || 0, by: stStr(b.production.by, 40), size: b.production.size ? stStr(b.production.size, 4) : undefined } : null;
+  // house references (15 December 2026): the look the work starts from. 'house' = match the client's house reference pictures
+  // (the default wherever the client has any); 'new' = a new AI concept, so those pictures are not attached. Left out, the
+  // brief's own words decide (stNewConcept); an unknown value is not stored
+  if (b.look === 'new' || b.look === 'house') out.look = b.look; else delete out.look;
   return out;
 }
 function stBriefText(p) {
@@ -19959,9 +19993,41 @@ async function stRefBundle(env, p, opts) {
     else if (out.images.length < max && r.key) { const im = await stRefImage(env, r); if (im) { out.images.push(Object.assign(im, { ref: r.id, purpose: r.purpose, name: r.name })); ref.attached = true; ref.prepared = !!im.prepared; } else ref.unavailable = true; }
     if (!ref.attached && r.key && !r.prep_key && an && an.error && /over 4.5 MB/.test(an.error)) ref.unavailable = true;
   }
-  if (!rows.length) { out.text = '\nREFERENCES: none on the project. Work from the kit, the campaign and the client\'s artwork memory.'; return out; }
+  // house references (15 December 2026): the picture slots the project's own references leave free are filled from the
+  // client's flagged artwork, each as a row of purpose 'house' so the pack, the plan check and the manifest can name it. The
+  // project's references come first and are never displaced; a brief that asks for a new AI concept gets none
+  let houseText = '';
+  if (opts.house !== false && out.images.length < max) {
+    const cand = await stHouseArt(env, p, 6);
+    if (cand.length) {
+      const nc = stNewConcept(p);
+      if (nc) {
+        out.house = { attached: [], held: cand.length, why: 'new_concept', from: nc };
+        houseText = '\nHOUSE REFERENCES: ' + cand.length + ' on file, not attached: the brief asks for a new AI concept.';
+        await log('info', 'house references: ' + cand.length + ' on file, none attached (the brief asks for a new AI concept, ' + (nc === 'field' ? 'set on the brief' : 'in its words') + ')');
+      } else {
+        const got = [];
+        for (const a of cand) {
+          if (out.images.length >= max) break;
+          const im = await stRefImage(env, { key: a.key }); if (!im) continue;   // missing from storage, or over the models' limit: the next one stands in
+          const m = pjs(a.meta, {}) || {};
+          const ref = { id: a.id, name: stStr(a.title || 'house reference', 120), purpose: 'house', note: 'from the client\'s artwork memory' + (m.campaign ? ', campaign ' + m.campaign : ', client-wide'), key: a.key, campaign: String(m.campaign || ''), prepKey: '', analysis: { summary: String(a.description || '').replace(/\s+/g, ' ').slice(0, 420) }, recipe: null, meta: null, house: true, attached: true };
+          out.rows.push(ref); out.used.push({ id: a.id, name: ref.name, purpose: 'house', analysed: true });
+          out.images.push(Object.assign(im, { ref: a.id, purpose: 'house', name: ref.name }));
+          got.push({ id: a.id, name: ref.name, campaign: ref.campaign });
+        }
+        if (got.length) {
+          out.house = { attached: got, available: cand.length };
+          houseText = '\nHOUSE REFERENCES (' + got.length + ', the client\'s own published work from its artwork memory, attached because the project has no reference picture of its own for that place: start from their look, never reuse their words, figures or claims):'
+            + out.rows.filter(r => r.house).map(r => '\n' + stRefLine(r, r.analysis) + ' [attached as an image]').join('');
+          await log('info', 'house references: ' + got.length + ' attached from the client\'s artwork memory (' + got.map(g => g.id).join(', ') + '), the project having ' + (rows.length ? 'left ' + got.length + ' picture slot' + (got.length === 1 ? '' : 's') + ' free' : 'no references of its own'));
+        }
+      }
+    }
+  }
+  if (!rows.length) { out.text = '\nREFERENCES: none on the project. Work from the kit, the campaign and the client\'s artwork memory.' + houseText; return out; }
   out.text = '\nREFERENCES ON THE PROJECT (' + rows.length + '). How to read them: brand and approved references carry the client\'s requirements - logo treatment, colours, sign-off - and are constraints; an approved layout is an example with room for variation unless its note says mandatory; composition, typography, mood and imagery references say what to take in that one respect; inspiration is inspiration only, never a logo, a claim or an exact layout. Name the reference ids a direction draws on.'
-    + out.rows.map(r => '\n' + stRefLine(r, r.analysis) + (r.attached ? ' [attached as an image]' : '')).join('');
+    + out.rows.filter(r => !r.house).map(r => '\n' + stRefLine(r, r.analysis) + (r.attached ? ' [attached as an image]' : '')).join('') + houseText;
   return out;
 }
 /** The campaign identity audit: per campaign, the policy, which marks are on file (checked in R2), the references that describe
@@ -20254,7 +20320,12 @@ function brReadiness(ws) {
   if (!ws.voice.items.some(i => i.kind === 'voice')) gaps.push({ code: 'voice_missing', text: 'No voice recorded for the client.' });
   if (camp && !camp.identity) gaps.push({ code: 'identity_note_missing', text: 'No identity note (colours, devices, type) on the campaign.' });
   const designRefs = ws.references.filter(r => r.purpose === 'brand' || r.purpose === 'approved');
-  if (!designRefs.length) gaps.push({ code: 'no_approved_reference', text: 'No brand or approved design reference ' + (camp ? 'for ' + (camp.name || camp.id) : 'for the client') + ' on any project.' });
+  // house references (15 December 2026): the gap is that the models have no picture of the client's accepted work to start
+  // from. Flagged artwork in the memory is that picture for every project of the scope, so it covers the gap and is named as
+  // what covers it; where the mark sits is still learned only from approved references (placement_unobserved stands)
+  const covered = []; const houseN = (ws.house && ws.house.n) || 0;
+  if (!designRefs.length && houseN) covered.push({ code: 'no_approved_reference', by: 'house', n: houseN, text: 'No brand or approved design reference ' + (camp ? 'for ' + (camp.name || camp.id) : 'for the client') + ' on any project; ' + houseN + ' house reference' + (houseN === 1 ? '' : 's') + ' from the artwork memory ' + (houseN === 1 ? 'stands' : 'stand') + ' in as the picture' + (houseN === 1 ? '' : 's') + ' a project without its own is shown.' });
+  else if (!designRefs.length) gaps.push({ code: 'no_approved_reference', text: 'No brand or approved design reference ' + (camp ? 'for ' + (camp.name || camp.id) : 'for the client') + ' on any project.' });
   const unanalysed = ws.references.filter(r => !r.analysed); if (unanalysed.length) outdated.push({ code: 'references_unanalysed', text: unanalysed.length + ' reference' + (unanalysed.length === 1 ? ' is' : 's are') + ' not analysed: the models read them by name only (' + unanalysed.slice(0, 4).map(r => r.name).join(', ') + ').' });
   if (camp && ws.placement.basis === 'default') gaps.push({ code: 'placement_unobserved', text: 'Mark placement is not observed in any approved reference and no rule is taught; the house default (bottom right) applies.', fix: 'Upload an approved tile as a reference (purpose approved) and analyse it, or teach the placement in the Brand workspace.' });
   if (camp && ws.placement.basis === 'observed' && (ws.placement.exceptions.length || ws.placement.confidence < 0.7)) gaps.push({ code: 'placement_contested', text: 'The approved references disagree on where the mark sits (' + ws.placement.text + '); the Studio follows the heavier evidence but nothing holds the mark there.', fix: 'Teach the placement (Brand workspace, Teach this brand) so one corner becomes the rule and the exceptions are recorded.' });
@@ -20296,7 +20367,7 @@ function brReadiness(ws) {
   }
   const have = {}; ws.references.forEach(r => { have[r.purpose] = (have[r.purpose] || 0) + 1; });
   ['brand', 'typography', 'imagery', 'composition'].filter(pu => !have[pu]).forEach(pu => wanted.push({ purpose: pu, campaign: camp ? camp.id : '', text: (BR_EXAMPLE_PURPOSES[pu] || pu).replace(/^an? /, 'A ').replace(/^([a-z])/, m => m.toUpperCase()) + (camp ? ' (' + (camp.name || camp.id) + ')' : ''), why: 'no ' + pu + ' reference ' + (camp ? 'for ' + (camp.name || camp.id) : 'for the client') + ': the models work that respect out from the kit alone.' }));
-  return { state: blocking.length ? 'blocked' : (gaps.length || conflicts.length) ? 'gaps' : 'ready', blocking, gaps, conflicts, outdated, wanted };
+  return Object.assign({ state: blocking.length ? 'blocked' : (gaps.length || conflicts.length) ? 'gaps' : 'ready', blocking, gaps, conflicts, outdated, wanted }, covered.length ? { covered } : {});
 }
 /** The whole workspace for a client, or for one of its campaigns: every item normalised with its authority, scope, status and source. */
 async function brandWorkspace(env, ns, campaignId) {
@@ -20328,8 +20399,11 @@ async function brandWorkspace(env, ns, campaignId) {
   try { await ensureEngine(env); } catch (e) {}
   let outcomes = []; try { outcomes = (await env.MIND_DB.prepare('SELECT id, surface, ref, verdict, why, headline, who, created FROM engine_outcomes WHERE ns=? AND COALESCE(withdrawn,0)=0 ORDER BY created DESC LIMIT 40').bind(ns).all()).results || []; } catch (e) {}
   const accepted = outcomes.map(o => item({ id: 'out:' + o.id, kind: /win|approve/i.test(o.verdict) ? 'accepted' : 'rejected', authority: 'decision', title: (o.headline || o.ref || 'work') + ' (' + o.surface + ')', body: o.why || '', who: o.who, created: o.created, source: { type: 'outcome', id: o.id, label: o.verdict + ' on ' + o.surface } }));
-  let art = []; try { art = (await env.MIND_DB.prepare('SELECT id, title, meta, created FROM engine_art WHERE ns=? ORDER BY created DESC LIMIT 200').bind(ns).all()).results || []; } catch (e) {}
-  const artworks = art.filter(a => { const c = String((pjs(a.meta, {}) || {}).campaign || ''); return !cid || c === cid || c === ''; }).slice(0, 60).map(a => ({ id: a.id, title: a.title, campaign: String((pjs(a.meta, {}) || {}).campaign || ''), url: '/engine/art?id=' + a.id, created: a.created }));
+  let art = []; try { art = (await env.MIND_DB.prepare("SELECT id, title, meta, created, (description LIKE '[not yet described]%') AS undescribed FROM engine_art WHERE ns=? ORDER BY created DESC LIMIT 200").bind(ns).all()).results || []; } catch (e) {}
+  const artInScope = art.filter(a => { const c = String((pjs(a.meta, {}) || {}).campaign || ''); return !cid || c === cid || c === ''; });
+  const artworks = artInScope.slice(0, 60).map(a => Object.assign({ id: a.id, title: a.title, campaign: String((pjs(a.meta, {}) || {}).campaign || ''), url: '/engine/art?id=' + a.id, created: a.created }, (pjs(a.meta, {}) || {}).house === true ? { house: true } : {}));
+  // house references (15 December 2026): the flagged artwork a project of this scope is shown as pictures when it has none of its own
+  const houseArt = artInScope.filter(a => (pjs(a.meta, {}) || {}).house === true && !a.undescribed).map(a => ({ id: a.id, title: a.title, campaign: String((pjs(a.meta, {}) || {}).campaign || ''), url: '/engine/art?id=' + a.id }));
   const native = await brItems(env, ns, cid);
   // S23: learned rules scoped to a campaign the kit no longer has (or has switched off): they reach no prompt
   const kitCamps = (kit.campaigns || []); const orphanRules = fixes.filter(f => f.active && stCampaignOf(f) && !kitCamps.some(c => c.id === stCampaignOf(f) && c.active !== false)).map(f => ({ id: f.id, task: f.task, rule: f.rule, campaign: stCampaignOf(f), gone: !kitCamps.some(c => c.id === stCampaignOf(f)) }));
@@ -20339,6 +20413,7 @@ async function brandWorkspace(env, ns, campaignId) {
     identity, type: { fonts: kit.fonts || {}, note: camp ? camp.identity || '' : '' }, colour: { palette: kit.palette || {} }, references: refs, excludedReferences, artworks, placement: { basis: placement.basis, corner: placement.corner, text: placement.text || '', mandatory: placement.mandatory, confidence: placement.confidence, rule: placement.rule, evidence: placement.evidence, exceptions: placement.exceptions, avoid: placement.avoid || [], supporting: placement.evidence.filter(e => e.corner === placement.corner).map(e => ({ id: e.ref, name: e.name })) },
     voice: { items: voice }, words: { items: words, excludedFacts }, preferences, accepted, items: native, orphanRules, ruleConflicts, formatsInUse,
     authorities: BR_AUTH.map(k => ({ id: k, word: BR_AUTH_WORD[k] })), kitUpdated: at };
+  if (houseArt.length) ws.house = { n: houseArt.length, items: houseArt.slice(0, 24) };
   ws.readiness = brReadiness(ws);
   const revs = (await env.MIND_DB.prepare('SELECT id, at, who, summary FROM brand_revisions WHERE ns=? ORDER BY at DESC LIMIT 30').bind(ns).all()).results || [];
   ws.revisions = revs.map(r => ({ id: r.id, at: r.at, who: r.who, summary: pjs(r.summary, []) })).filter(r => !cid || r.summary.some(s => s.indexOf(cid) === 0 || !(kit.campaigns || []).some(c => s.indexOf(c.id + ' ') === 0 || s.indexOf('campaign ' + c.id) === 0) || s.indexOf('campaign ' + cid) === 0));
@@ -20374,6 +20449,8 @@ async function brInventory(env, ns, campaignId) {
   art = art.filter(a => { const c = String((pjs(a.meta, {}) || {}).campaign || ''); return !cid || c === cid || c === ''; });
   const artDescribed = art.filter(a => !/^\[not yet described\]/.test(String(a.description || ''))), artUndescribed = art.filter(a => /^\[not yet described\]/.test(String(a.description || '')));
   push('artwork', artDescribed.map(a => a.title), 'the artwork memory the concepts and copy stages retrieve' + (camp ? ' (this campaign\'s and client-wide)' : ''));
+  // house references are artwork too (counted once, above): the entry says how many of them also go out as pictures, and when
+  if (ws.house) { const u = usable[usable.length - 1]; u.house = ws.house.n; u.reaches += '; ' + ws.house.n + ' of them ' + (ws.house.n === 1 ? 'is a house reference' : 'are house references') + ', attached as pictures to every project ' + (camp ? 'on ' + camp.name : 'of the client') + ' whose own references leave a picture slot free (none under a brief that asks for a new AI concept)'; }
   // stored, but never reaches a model
   const nr = (code, items, why, remedy) => { if (items.length) notRetrieved.push({ code, n: items.length, items: items.slice(0, 20), why, remedy }); };
   nr('fact_pending', ws.words.items.filter(i => i.kind === 'claim' && i.status === 'proposed').map(f => ({ id: f.id.replace(/^kit:fact:/, ''), text: f.body, source: (f.data || {}).source || '' })), 'a pending fact is an unreviewed inference: the copy stage never quotes it', 'review it: Teach this brand, approve the fact with its source');
@@ -20404,7 +20481,7 @@ async function brInventory(env, ns, campaignId) {
   const have = {}; refs.forEach(r => { have[r.purpose] = (have[r.purpose] || 0) + 1; });
   const examples = Object.keys(BR_EXAMPLE_PURPOSES).filter(pu => !have[pu]).map(pu => ({ purpose: pu, why: BR_EXAMPLE_PURPOSES[pu], where: 'upload it as a reference with purpose ' + pu + (cid ? ' and campaign ' + cid : '') + ' on a ' + (camp ? camp.name : ns) + ' project, then analyse it' }));
   const sum = list => list.reduce((a, x) => a + (x.n || 0), 0);
-  return { ok: true, ns, client: ws.client, campaign: camp, usable, missing, unanalysed, conflicting, notRetrieved, recommendations, examples, placement: ws.placement, readiness: rd.state,
+  return { ok: true, ns, client: ws.client, campaign: camp, usable, missing, covered: rd.covered || undefined, unanalysed, conflicting, notRetrieved, recommendations, examples, placement: ws.placement, readiness: rd.state,
     counts: { usable: sum(usable), missing: missing.length, unanalysed: unanalysed.length, conflicting: conflicting.length, notRetrieved: sum(notRetrieved), recommendations: recommendations.length },
     note: 'Usable is what reaches a model call for ' + (camp ? camp.name : ws.client) + ' now; stored-but-not-retrieved is held but never sent; every count is over the kit, R2, the references, the corrections and the artwork memory as they stand. Nothing from another client is counted or shown.' };
 }
@@ -20714,7 +20791,9 @@ async function stUsed(env, p, a, v) {
   for (const x of chain) { if (x.context && x.context.informed) { informed = x.context.informed; break; } }
   for (const x of chain.slice(0, 12)) { if (refPack && concept) break; try { const ap = await env.MIND_DB.prepare("SELECT data FROM studio_events WHERE project=? AND kind='applied' AND data LIKE ? ORDER BY id DESC LIMIT 1").bind(p.id, '%"version":"' + x.id + '"%').first(); const apd = ap ? pjs(ap.data, null) : null; if (apd && apd.eid) { const ce = await env.MIND_DB.prepare("SELECT data FROM studio_events WHERE project=? AND kind='concepts' AND data LIKE ? ORDER BY id DESC LIMIT 1").bind(p.id, '%"eid":"' + apd.eid + '"%').first(); const ced = ce ? pjs(ce.data, null) : null; if (ced) { if (!refPack && ced.refPack) refPack = ced.refPack; if (!informed && ced.informed) informed = ced.informed; concept = concept || { eid: ced.eid, mode: ced.mode, model: ced.model, job: ced.job || '', option: (ced.options || [])[apd.index] ? ced.options[apd.index].name : '', influence: (ced.options || [])[apd.index] ? ced.options[apd.index].influence || [] : [], version: x.id }; } } } catch (e) {} }
   const refRows = (await env.MIND_DB.prepare('SELECT id, name, purpose, campaign FROM studio_references WHERE project=?').bind(p.id).all()).results || [];
-  const refName = id => { const r = refRows.find(x => x.id === id); return r ? { id, name: r.name, purpose: r.purpose, campaign: r.campaign || '' } : { id, name: id, purpose: '', campaign: '' }; };
+  // an id that is not one of the project's references may be a house reference: the pack recorded its name when it attached it
+  const houseOf = id => (refPack && Array.isArray(refPack.house) ? refPack.house : []).find(h => h && h.id === id) || null;
+  const refName = id => { const r = refRows.find(x => x.id === id); if (r) return { id, name: r.name, purpose: r.purpose, campaign: r.campaign || '' }; const h = houseOf(id); return h ? { id, name: h.name || id, purpose: 'house', campaign: h.campaign || '' } : { id, name: id, purpose: '', campaign: '' }; };
   const ruleIds = Array.from(new Set([].concat((ctx.rules && ctx.rules.copy) || [], (ctx.rules && ctx.rules.tiles) || [])));
   const rules = [];
   for (const id of ruleIds.slice(0, 40)) { try { const f = await env.MIND_DB.prepare('SELECT id, task, rule, source, active FROM engine_fixes WHERE id=? AND ns=?').bind(id, p.ns).first(); rules.push(f ? { id: f.id, task: f.task, rule: f.rule, campaign: stCampaignOf(f), activeNow: !!f.active } : { id, rule: '(no longer on file)', activeNow: false }); } catch (e) {} }
@@ -20735,7 +20814,7 @@ async function stUsed(env, p, a, v) {
   return { ok: true, asset: a.id, version: v.id,
     generatedBy: textGen ? { version: textGen.id, note: textGen.note, kind: textGen.kind, created: textGen.created } : null, imagery, editsSince: edits,
     campaign: ctx.campaign || p.campaign || '', kit: { name: ctx.kitName || '', updated: ctx.kitUpdated || 0, revision: kitRev },
-    references: refPack ? { mode: refPack.mode, attached: (refPack.attached || []).map(refName), read: (refPack.read || []).map(refName), excluded: refPack.excluded || [], unavailable: refPack.unavailable || [] } : null,
+    references: refPack ? Object.assign({ mode: refPack.mode, attached: (refPack.attached || []).map(refName), read: (refPack.read || []).map(refName), excluded: refPack.excluded || [], unavailable: refPack.unavailable || [] }, Array.isArray(refPack.house) && refPack.house.length ? { house: refPack.house } : {}) : null,
     rules, facts: ctx.facts != null ? ctx.facts : null, banned: ctx.banned != null ? ctx.banned : null, examples: ctx.examples != null ? ctx.examples : null,
     marks, models: { text: ctx.model || (concept && concept.model) || '', image: imagery ? imagery.model : '', imageSize: imagery ? imagery.size : '', pixels: imagery ? imagery.pixels : undefined, fallback: imagery ? imagery.fallback : false },
     concept, compiled: cj, informed, assumptions: (ctx.brief && ctx.brief.assumptions) || [], gaps: (ctx.brief && ctx.brief.gaps) || [], acknowledged: !!(ctx.brief && ctx.brief.acknowledged), how: ctx.how || '', medium: ctx.medium || '', size: ctx.size || '',
@@ -20745,7 +20824,9 @@ async function stUsed(env, p, a, v) {
  *  none (the team chose to use no references), chosen (exactly the ids named), recommended (brand and approved always,
  *  the rest by purpose; another campaign's references excluded). Returns the prompt block, a one-line summary and the
  *  record kept on the event: attached (as images), read (by analysis), excluded (and why), unavailable (no image). */
-const ST_PACK_GROUPS = [['identity', 'Identity and marks (constraints)', ['brand']], ['approved', 'Approved designs (examples unless the note says mandatory)', ['approved']], ['composition', 'Composition and typography (take that one respect)', ['composition', 'typography']], ['imagery', 'Imagery and mood (take that one respect)', ['imagery', 'mood']], ['inspiration', 'Inspiration (lends nothing exact: no logo, claim or layout)', ['inspiration']], ['avoid', 'Avoid - work the client rejected (never imitate it; each line says what was wrong where the team recorded it)', null]];
+// the house group sits after every group whose pictures the project supplies: house pictures fill only the slots those leave
+// free, so they are attached last, and "in the order listed" stays true
+const ST_PACK_GROUPS = [['identity', 'Identity and marks (constraints)', ['brand']], ['approved', 'Approved designs (examples unless the note says mandatory)', ['approved']], ['composition', 'Composition and typography (take that one respect)', ['composition', 'typography']], ['imagery', 'Imagery and mood (take that one respect)', ['imagery', 'mood']], ['inspiration', 'Inspiration (lends nothing exact: no logo, claim or layout)', ['inspiration']], ['house', 'House references - the client\'s own published work, from its artwork memory, attached because the project has no reference picture of its own for that place (start from their look: the photography, type, colour and layout conventions; never reuse their words, figures or claims)', ['house']], ['avoid', 'Avoid - work the client rejected (never imitate it; each line says what was wrong where the team recorded it)', null]];
 function stReferencePack(refs, opts) {
   opts = opts || {}; const mode = opts.mode === 'none' || opts.mode === 'chosen' ? opts.mode : 'recommended';
   const chosen = new Set((Array.isArray(opts.chosen) ? opts.chosen : []).map(x => stClean(x, 24)).filter(Boolean));
@@ -20765,11 +20846,16 @@ function stReferencePack(refs, opts) {
   const keepIds = new Set(keep.map(r => r.id));
   refs.images = (refs.images || []).filter(im => keepIds.has(im.ref));
   record.attached = record.attached.filter(id => refs.images.some(im => im.ref === id));
+  // house references (15 December 2026): the artwork-memory pictures that stand in for a project with none of its own are named
+  // on the record, so "what informed this creative?" can say which they were; a pack without any is recorded exactly as before
+  const houseKept = keep.filter(r => r.house && refs.images.some(im => im.ref === r.id));
+  if (houseKept.length) record.house = houseKept.map(r => ({ id: r.id, name: r.name, campaign: r.campaign || '' }));
+  const houseHeld = refs.house && refs.house.why === 'new_concept' && mode !== 'none' ? '\nNEW CONCEPT: the brief asks for a new creative direction, so the client\'s house reference pictures (' + refs.house.held + ' on file) are not attached and their look is not the starting point. Propose an original visual idea within the campaign identity, the kit and the learned corrections.' : '';
   const lines = [];
   const isAvoid = r => stRefEffective(r).stance === 'avoid';
-  ST_PACK_GROUPS.forEach(([key, label, purposes]) => { const rows = keep.filter(r => purposes ? purposes.indexOf(r.purpose) >= 0 && !isAvoid(r) : isAvoid(r)); record.groups[key] = rows.length; if (rows.length) lines.push(label.toUpperCase() + ':' + rows.map(r => '\n' + stRefLine(r, r.analysis) + (refs.images.some(im => im.ref === r.id) ? ' [attached as an image' + (r.prepared ? ', prepared copy' : '') + ']' : r.unavailable ? ' [no image available to attach]' : '')).join('')); });
+  ST_PACK_GROUPS.forEach(([key, label, purposes]) => { const rows = keep.filter(r => purposes ? purposes.indexOf(r.purpose) >= 0 && !isAvoid(r) : isAvoid(r)); if (key !== 'house' || rows.length) record.groups[key] = rows.length; if (rows.length) lines.push(label.toUpperCase() + ':' + rows.map(r => '\n' + stRefLine(r, r.analysis) + (refs.images.some(im => im.ref === r.id) ? ' [attached as an image' + (r.prepared ? ', prepared copy' : '') + ']' : r.unavailable ? ' [no image available to attach]' : '')).join('')); });
   const summary = mode === 'none' ? 'no references by the team\'s choice' + ((refs.rows || []).length ? ' (' + refs.rows.length + ' on the project left out)' : '') : keep.length + ' reference' + (keep.length === 1 ? '' : 's') + ' in the pack (' + mode + '): ' + Object.keys(record.groups).filter(k => record.groups[k]).map(k => k + ' ' + record.groups[k]).join(', ') + (record.attached.length ? '; ' + record.attached.length + ' attached as images' : '; none attached as images') + (record.excluded.length ? '; ' + record.excluded.length + ' excluded' : '') + (record.unavailable.length ? '; ' + record.unavailable.length + ' without an image' : '');
-  const text = (!(refs.rows || []).length ? '\nREFERENCES: none on the project. Work from the kit, the campaign identity and the client\'s artwork memory.' : '\nREFERENCE PACK - ' + summary + '. How to read them: brand and approved references carry the client\'s requirements - logo treatment, colours, sign-off - and are constraints; an approved layout is an example with room for variation unless its note says mandatory; composition, typography, mood and imagery references say what to take in that one respect; inspiration is inspiration only, never a logo, a claim or an exact layout. Name the reference ids a direction draws on. Facts and approved copy are in the client context; recorded preferences are the learned corrections.' + (lines.length ? '\n' + lines.join('\n') : mode === 'none' ? '\nWork from the kit, the campaign identity and the facts alone.' : ''));
+  const text = (!(refs.rows || []).length ? '\nREFERENCES: none on the project. Work from the kit, the campaign identity and the client\'s artwork memory.' : '\nREFERENCE PACK - ' + summary + '. How to read them: brand and approved references carry the client\'s requirements - logo treatment, colours, sign-off - and are constraints; an approved layout is an example with room for variation unless its note says mandatory; composition, typography, mood and imagery references say what to take in that one respect; inspiration is inspiration only, never a logo, a claim or an exact layout. Name the reference ids a direction draws on. Facts and approved copy are in the client context; recorded preferences are the learned corrections.' + (lines.length ? '\n' + lines.join('\n') : mode === 'none' ? '\nWork from the kit, the campaign identity and the facts alone.' : '')) + houseHeld;
   // what the pack left out is named only in the record (the manifest's omitted list): its name, analysis and image never reach a model
   return { mode, text, summary, record, rows: keep };
 }
@@ -20778,6 +20864,40 @@ function stReferencePack(refs, opts) {
 async function stArtRows(env, ns, limit, campaign) {
   const camp = String(campaign || '');
   return (await env.MIND_DB.prepare("SELECT id, title, description, meta FROM engine_art WHERE ns=? AND description NOT LIKE '[not yet described]%' AND (?='' OR COALESCE(json_extract(meta,'$.campaign'),'')='' OR json_extract(meta,'$.campaign')=?) ORDER BY (json_extract(meta,'$.campaign')=?) DESC, created DESC LIMIT ?").bind(ns, camp, camp, camp, limit || 6).all()).results || [];
+}
+/* -- House references (15 December 2026) ------------------------------------------------------------------------------------
+ * Asked by the owner on 15 December 2026: every new creative for a client should look like that client's live work without
+ * anyone adding references to each project, and the words "new AI concept" in a brief switch that off. References belong to
+ * one project (studio_references); the artwork memory (engine_art) belongs to the client but reached the models as
+ * descriptions only. An artwork a member of staff flags as a house reference (meta.house, POST /engine/artwork/house or at
+ * filing) is now also a picture: when a project's own references leave a picture slot free, stRefBundle fills it from the
+ * house references - this campaign's first, then those filed without a campaign, never another campaign's, newest first -
+ * and names each in the pack, the prompt and the manifest. A project's own references always come first, a client with no
+ * flagged artwork is untouched, and a brief that asks for a new AI concept gets none (and is told so). */
+const ST_NEW_CONCEPT_RX = /\bnew[ -]+ai[ -]+concepts?\b|\b(?:totally|completely|entirely|wholly)[ -]+(?:new|fresh)[ -]+(?:creative|concept|direction|look|design|idea)\b|\b(?:new|fresh)[ -]+creative[ -]+direction\b/i;
+/** Does the brief ask for a new AI concept? 'field' when the brief says so in its own field (look: 'new'), 'words' when its
+ *  text does, '' when not. A brief that sets look: 'house' has answered, whatever its words say. */
+function stNewConcept(p) {
+  const b = (p && p.brief) || {};
+  if (b.look === 'new') return 'field';
+  if (b.look === 'house') return '';
+  const rq = b.requirements && typeof b.requirements === 'object' ? b.requirements : {};
+  const said = [p && p.title].concat(ST_BRIEF_FIELDS.map(k => b[k]), ['mandatory', 'preferred', 'open'].map(band => stReqItems(rq[band]).map(it => it.text).join(' ')), Array.isArray(b.topics) ? b.topics.join(' ') : '').filter(x => typeof x === 'string' && x).join('\n');
+  return ST_NEW_CONCEPT_RX.test(said) ? 'words' : '';
+}
+/** The client's house references a project may be shown: flagged, described, this campaign's first and then the ones filed
+ *  without a campaign (a project with no campaign is offered only those), newest first. Never another campaign's. */
+async function stHouseArt(env, p, limit) {
+  const camp = String((p && p.campaign) || '');
+  try {
+    return (await env.MIND_DB.prepare("SELECT id, title, key, mime, description, meta, created FROM engine_art WHERE ns=? AND json_extract(meta,'$.house')=1 AND description NOT LIKE '[not yet described]%' AND (COALESCE(json_extract(meta,'$.campaign'),'')='' OR json_extract(meta,'$.campaign')=?) ORDER BY (COALESCE(json_extract(meta,'$.campaign'),'')=?) DESC, created DESC, id DESC LIMIT ?").bind(p.ns, camp, camp, limit || 6).all()).results || [];
+  } catch (e) { return []; }   // no artwork memory yet (the table is made when the first artwork is filed): no house references
+}
+/** One house reference by id, for the image model: this client's, flagged, and of this campaign or none. */
+async function stHouseRef(env, p, id) {
+  let row = null; try { row = await env.MIND_DB.prepare("SELECT id, title, key, meta FROM engine_art WHERE id=? AND ns=? AND json_extract(meta,'$.house')=1").bind(id, p.ns).first(); } catch (e) { row = null; }
+  if (!row) return null;
+  return { id: row.id, title: String(row.title || 'house reference'), key: row.key, campaign: String((pjs(row.meta, {}) || {}).campaign || '') };
 }
 async function stArtMemory(env, ns, limit, campaign) {
   // another campaign's artwork is not identity guidance for this one (HOOF and the MCA national campaign both run myth/fact
@@ -20827,7 +20947,17 @@ async function stRefsForGemini(env, p, refs, opts) {
   for (const r of (refs || [])) {
     if (out.length >= 4) break;
     const row = r && r.id ? await env.MIND_DB.prepare('SELECT * FROM studio_references WHERE id=? AND project=?').bind(stClean(r.id, 24), p.id).first() : null;
-    if (!row) continue;
+    if (!row) {
+      // not one of the project's: a house reference the plan named (15 December 2026) goes to the image model as the look to
+      // start from - this client's flagged artwork only, of this campaign or none, and never under a new-AI-concept brief
+      const h = r && r.id ? await stHouseRef(env, p, stClean(r.id, 24)) : null; if (!h) continue;
+      const said = reason => { if (Array.isArray(opts.excluded)) opts.excluded.push({ name: h.title.slice(0, 120), id: h.id, reason }); };
+      if (h.campaign && h.campaign !== String(p.campaign || '') && !allow.has(h.id)) { said('a house reference of the campaign ' + h.campaign + ', not ' + (p.campaign || 'this project\'s (it has none)') + ': another campaign\'s look is not sent'); continue; }
+      if (stNewConcept(p)) { said('the brief asks for a new AI concept: the house look is not sent to the image model'); continue; }
+      const hi = await stRefImage(env, { key: h.key }); if (!hi) continue;
+      out.push({ data: hi.b64, mime: hi.mime, role: (r.role ? r.role + ' ' : '') + '(house reference: ' + h.title + '; the client\'s own published work - start from its look, never copy its words, figures or claims)', name: h.title, id: h.id, rank: 2, house: true });
+      continue;
+    }
     // another campaign's reference goes to the image model only when the team chose it for this piece (S23): a plan written
     // before the context was filtered, or a hand-made job, cannot carry it there; the exclusion is recorded on the version
     if (p.campaign && row.campaign && row.campaign !== p.campaign && !allow.has(row.id)) { if (Array.isArray(opts.excluded)) opts.excluded.push({ name: String(row.name || 'reference').slice(0, 120), id: row.id, reason: 'belongs to the campaign ' + row.campaign + ', not ' + p.campaign + ': another campaign\'s reference is not sent unless the team chose it' }); continue; }
@@ -21805,6 +21935,9 @@ async function stSuggestFingerprint(env, p, asset, v) {
   const refs = await q('SELECT id, name, campaign, purpose, analysis, recipe, note, meta FROM studio_references WHERE project=? ORDER BY id', [p.id]);
   const fb = await q("SELECT id FROM studio_events WHERE project=? AND kind IN ('revise','proposal','concepts','applied','question','note','alternatives') AND data LIKE ? ORDER BY id DESC LIMIT 1", [p.id, '%' + asset.id + '%']);
   let art = []; try { art = (await stArtRows(env, p.ns, 4, p.campaign)).map(r => [r.id, r.title, r.description, (pjs(r.meta, {}) || {}).campaign || '']); } catch (e) {}
+  // house references are part of what the suggestions see (a picture, or the note that the brief asks for a new concept): which
+  // are on offer, and whether the brief holds them back. A client with none hashes exactly as before
+  { const hs = await stHouseArt(env, p, 6); if (hs.length) art.push(['house', stNewConcept(p) ? 'held' : 'offered', hs.map(r => r.id)]); }
   const ex = await q("SELECT id, approval, campaign, scope FROM mind_docs WHERE ns IN (?, ?) AND kind IN ('copy','outcome','brief','release','doc','guide') ORDER BY id LIMIT 3000", [p.ns, p.ns + '_creative']);
   const b = p.brief || {};
   const parts = { version: String((v && v.id) || ''), campaign: String(p.campaign || ''), kit: stSigHash(JSON.stringify(kitC)), rules: stSigHash(JSON.stringify(rules)),
@@ -22174,6 +22307,8 @@ async function axScopeGuard(env, req, path, url, scope) {
   if (path === '/studio/compiled') await addRow('studio_jobs', q('job'));
   if (path === '/studio/file') { const k = String(q('key') || ''); const m = /^studio\/([A-Za-z0-9_-]+)\//.exec(k) || null; const b = /^(?:brand|art)\/([a-z0-9_-]+)\//.exec(k); if (m) await addProject(m[1]); else if (b) addNs(b[1]); else unresolved = true; }
   if (path === '/engine/art' || path === '/engine/artwork/describe') { const id = q('id') || body.id; if (id) { const r = await one('SELECT ns FROM engine_art WHERE id=?', String(id).replace(/[^a-z0-9]/gi, '').slice(0, 24)); if (r) addNs(r.ns); else unresolved = true; } }
+  // every artwork a house flag names belongs to a client in the scope (the handler also refuses one that is not the named client's)
+  if (path === '/engine/artwork/house') { for (const id of [].concat(body.id != null ? [body.id] : [], Array.isArray(body.ids) ? body.ids.slice(0, 61) : [])) { const r = await one('SELECT ns FROM engine_art WHERE id=?', String(id).replace(/[^a-z0-9]/gi, '').slice(0, 24)); if (r) addNs(r.ns); else unresolved = true; } }
   if (path === '/engine/fix/update' || path === '/engine/fix/delete' || path === '/engine/fix/review') { const r = await one('SELECT ns, scope FROM engine_fixes WHERE id=?', String(body.id || '').replace(/[^a-z0-9]/gi, '').slice(0, 24)); if (r && r.scope !== 'all') addNs(r.ns); else unresolved = true; }
   if (unresolved || !found.length) return deny('This sign-in link reads ' + scope.join(', ') + ' only, and this request does not say which client it is for.');
   const out = found.filter(n => scope.indexOf(n) < 0);
@@ -22215,6 +22350,11 @@ async function axGuestGuard(env, req, path, url) {
     if (path === '/engine/artwork') { const ns = relNs(body.ns), m = String(body.mindNs || '').toLowerCase(); return memory(testNs(body.ns) && (!m || m === ns || m.indexOf(ns + '_') === 0)); }
     if (path === '/engine/artwork/describe') {
       if (body.id) { const r = await one('SELECT ns FROM engine_art WHERE id=?', String(body.id).replace(/[^a-z0-9]/gi, '').slice(0, 24)); return r ? memory(testNs(r.ns)) : null; }
+      return memory(testNs(url.searchParams.get('ns') || body.ns));
+    }
+    if (path === '/engine/artwork/house') {
+      // a house flag changes what a client's projects are shown: a live client's memory, so a test client's only
+      for (const id of [].concat(body.id != null ? [body.id] : [], Array.isArray(body.ids) ? body.ids.slice(0, 61) : [])) { const r = await one('SELECT ns FROM engine_art WHERE id=?', String(id).replace(/[^a-z0-9]/gi, '').slice(0, 24)); if (r && !testNs(r.ns)) return memory(false); }
       return memory(testNs(url.searchParams.get('ns') || body.ns));
     }
     return memory(false);
@@ -23091,6 +23231,8 @@ Object.assign(__test, { denModelKeys, denUpId, denHostPlatform, denSourceIn, DEN
 Object.assign(__test, { denDocHead, denDesksDay, denNamesHidden });
 // lane fix-worker (p72 review W1-W7):
 Object.assign(__test, { denNoNames, denUpDup, denUpFirst, DEN_PROTO_KEYS });
+// house references (15 December 2026): tests/studio-house-refs-worker.mjs
+Object.assign(__test, { stRefBundle, stCompileContext, stRefsForGemini, stHouseArt, stNewConcept, stSuggestFingerprint, stBriefNorm });
 
 // Text that may reach a log line or an error answer: provider keys travel in URLs (?key=) and headers, so they are
 // struck out before anything is written. Secrets are never logged on purpose; this catches the accidental case.
@@ -24310,7 +24452,8 @@ const AXIOM_WORKER = {
     //    POST /engine/outcome {ns,surface,ref,n,verdict,why,headline,support,cta}   approve / kill (full)
     //    GET  /engine/outcomes?ns=
     //    POST /engine/artwork {ns,title,imageB64,mime,meta}         remember a piece of past artwork (full)
-    //    GET  /engine/art?id=   GET /engine/artworks?ns=   GET /engine/status?ns=
+    //    POST /engine/artwork/house {ns,id|ids,house}               flag artwork on file as a house reference, or unflag it (full)
+    //    GET  /engine/art?id=   GET /engine/artworks?ns=[&house=1]   GET /engine/status?ns=
     if (path.startsWith('/engine/')) {
       if (!env.MIND_DB) return jsonResp({ ok: false, error: 'mind_unbound', detail: 'Bind the D1 database as MIND_DB.' }, 501);
       let ebody = {}; if (req.method === 'POST') { try { ebody = await req.json(); } catch (e) { ebody = {}; } }
@@ -24329,7 +24472,8 @@ const AXIOM_WORKER = {
         }
         if (path === '/engine/artworks') {
           const lim = Math.min(parseInt(reqUrl.searchParams.get('limit') || '50', 10) || 50, 200);
-          const rows = (await env.MIND_DB.prepare('SELECT id,ns,title,mime,description,meta,who,created FROM engine_art WHERE ns=? ORDER BY created DESC LIMIT ?').bind(ens, lim).all()).results || [];
+          // ?house=1 lists only the house references (the pictures a project without its own is given)
+          const rows = (await env.MIND_DB.prepare('SELECT id,ns,title,mime,description,meta,who,created FROM engine_art WHERE ns=?' + (reqUrl.searchParams.get('house') === '1' ? " AND json_extract(meta,'$.house')=1" : '') + ' ORDER BY created DESC LIMIT ?').bind(ens, lim).all()).results || [];
           return jsonResp({ ok: true, ns: ens, artworks: rows.map(r => ({ id: r.id, title: r.title, mime: r.mime, description: r.description, meta: (() => { try { return JSON.parse(r.meta || '{}'); } catch (e) { return {}; } })(), who: r.who, created: r.created, url: '/engine/art?id=' + r.id })) });
         }
         if (path === '/engine/art') {
@@ -24374,6 +24518,15 @@ const AXIOM_WORKER = {
         if (path === '/engine/artwork' && req.method === 'POST') {
           const a = await engineArtwork(env, ebody, auth.name);
           return jsonResp(Object.assign({ ok: true, artwork: a }, a.warning ? { warning: a.warning } : {}));
+        }
+        if (path === '/engine/artwork/house' && req.method === 'POST') {
+          // {ns, id | ids[], house: true|false}: flag artwork already on file as the client's house references, or take the flag off
+          if (!String(reqUrl.searchParams.get('ns') || ebody.ns || '').trim()) return jsonResp({ ok: false, error: 'missing_ns', detail: 'Say which client the artwork belongs to (ns).' }, 400);
+          const ids = Array.from(new Set([].concat(ebody.id != null ? [ebody.id] : [], Array.isArray(ebody.ids) ? ebody.ids : []).map(x => String(x).replace(/[^a-z0-9]/gi, '').slice(0, 24)).filter(Boolean)));
+          if (!ids.length) return jsonResp({ ok: false, error: 'missing_id', detail: 'Name the artwork: id, or ids (up to 60).' }, 400);
+          if (ids.length > 60) return jsonResp({ ok: false, error: 'too_many', detail: 'Up to 60 artworks a request; ' + ids.length + ' were named and nothing was changed.' }, 400);
+          if (typeof ebody.house !== 'boolean') return jsonResp({ ok: false, error: 'bad_house', detail: 'house is true (a house reference) or false (no longer one).' }, 400);
+          const r = await engineArtworkHouse(env, ens, ids, ebody.house, auth.name); return jsonResp(r.body, r.status);
         }
         if (path === '/engine/artwork/describe' && req.method === 'POST') {
           // {id} describes one; {ns, limit} describes every undescribed artwork of the namespace, newest first

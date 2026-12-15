@@ -21,6 +21,7 @@ Usage (on the Mac, from the repo):
   python3 tools/engine-ingest.py ~/Exports/MCA --ns mca --key $AXIOM_KEY
   python3 tools/engine-ingest.py ~/Downloads/mca-voice-pack --ns mca --key $AXIOM_KEY
   python3 tools/engine-ingest.py ~/Exports/MCA --ns mca --key $AXIOM_KEY --kinds artwork   # images only
+  python3 tools/engine-ingest.py ~/Exports/MCA-live-ads --ns mca --key $AXIOM_KEY --kinds artwork --house   # images, as house references
   python3 tools/engine-ingest.py ~/Exports/MCA --ns mca --dry-run                            # list what would be filed
 
 Text: .txt .md .html .htm .csv .json .docx (native), .pdf when `pdftotext` is on
@@ -190,13 +191,14 @@ def file_doc(worker, key, ns, path, rel):
     return {'docId': d.get('docId', ''), 'chunks': d.get('chunks', 0), 'kind': body['kind'], 'chars': len(text)}
 
 
-def file_artwork(worker, key, ns, path, rel, mind_ns=None):
+def file_artwork(worker, key, ns, path, rel, mind_ns=None, house=False):
     size = os.path.getsize(path)
     if size > MAX_IMAGE: raise RuntimeError('larger than 6 MB')
     with open(path, 'rb') as f: b64 = base64.b64encode(f.read()).decode()
     mime = IMAGE_EXT[os.path.splitext(path)[1].lower()]
     parts = rel.split(os.sep)
     meta = {'path': rel[:280], 'date': date_from(rel, path), 'campaign': parts[-2] if len(parts) > 1 else ''}
+    if house: meta['house'] = True   # a house reference: attached as a picture to projects that have none of their own
     title = os.path.splitext(os.path.basename(rel))[0].replace('_', ' ').replace('-', ' ').strip()[:200]
     body = {'ns': ns, 'title': title, 'imageB64': b64, 'mime': mime, 'meta': meta}
     if mind_ns and mind_ns != ns: body['mindNs'] = mind_ns
@@ -276,6 +278,7 @@ def main(argv=None):
     ap.add_argument('--max', type=int, default=0, help='stop after this many files (0 = all)')
     ap.add_argument('--pace', type=float, default=0.4, help='seconds between files')
     ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--house', action='store_true', help="file the images as the client's house references: the Studio attaches them as pictures to any project whose own references leave a picture slot free (tools/studio-house.py flags artwork already on file)")
     ap.add_argument('--force', action='store_true', help='re-file everything, ignoring the state file')
     a = ap.parse_args(argv)
     folder = os.path.abspath(a.folder)
@@ -306,7 +309,7 @@ def main(argv=None):
             if kind == 'kit': res = file_kit(a.worker, a.key, ns, path, rel)
             elif kind == 'fixes': res = file_fixes(a.worker, a.key, ns, path, rel)
             elif kind == 'doc': res = file_doc(a.worker, a.key, mns, path, rel)
-            else: res = file_artwork(a.worker, a.key, ns, path, rel, mns)
+            else: res = file_artwork(a.worker, a.key, ns, path, rel, mns, a.house)
             state[rel] = {'sha': h, 'kind': kind, 'filed': stamp, 'result': res}
             results.append((kind, rel, res))
             save_state(folder, state)

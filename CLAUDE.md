@@ -785,13 +785,21 @@ walls: a client's corrections and exemplars never reach another client.
   ones, newest first, with `remaining`) fills the descriptions in later.
   `mindNs` on the upload sends the Mind document to a shelf of the client
   namespace (`mca_creative`); the image itself stays under `art/<ns>/`.
+  **House references** (15 December 2026, `CREATIVE-STUDIO.md` s.74, in
+  build `2026-12-15.studio-p84`):
+  `meta.house: true` at filing, or `POST /engine/artwork/house {ns, id|ids,
+  house}` on artwork on file (`tools/studio-house.py`), makes an artwork a
+  picture the Studio attaches to any project of that campaign (or, filed
+  without a campaign, of the client) whose own references leave a picture
+  slot free; a brief that asks for a "new AI concept" gets none.
 - **Ingest.** `python3 tools/engine-ingest.py <folder> --ns mca --key
   $AXIOM_KEY` walks an export folder: .txt .md .html .csv .json .docx (native)
   .pdf (pdftotext) go to `/mind/ingest` with kind guessed from the path
   (release / brief / slack / copy / doc) and date from the filename; images go
   to `/engine/artwork` with the folder as campaign. A state file in the folder
   (content hashes) makes re-runs pick up only what is new or changed;
-  `--dry-run`, `--kinds`, `--force`, `--max`.
+  `--dry-run`, `--kinds`, `--force`, `--max`; `--house` files the images as
+  house references.
 - `GET /engine/status?ns=` sums what the Engine holds: fixes in force and
   applied, outcomes, artworks, Mind docs by kind. Roles: reading is read-role;
   teaching, approving and filing are full. Harnesses: `engine-worker.js` (29),
