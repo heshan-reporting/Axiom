@@ -165,6 +165,10 @@
     const fx = ox > 0.5 ? Math.max(0, Math.min(100, t.focus.x - dx * 100 / ox)) : t.focus.x; const fy = oy > 0.5 ? Math.max(0, Math.min(100, t.focus.y - dy * 100 / oy)) : t.focus.y;
     return { x: Math.round(fx * 10) / 10, y: Math.round(fy * 10) / 10, zoom: t.focus.zoom };
   }
+  /** r60: is this layout a painted Full AI piece (the picture is the whole tile, nothing is composed over it)? The worker
+   *  marks it when the painting lands: finished, every painted role named, no live layers. A Full AI plan not yet painted
+   *  still has its layers and is drawn as the plan. */
+  function paintedWhole(layout) { return !!(layout && layout.finished && Array.isArray(layout.baked) && !(Array.isArray(layout.layers) && layout.layers.length)); }
   function cover(ctx, img, W, H, box, focus) {
     const t = coverTransform(img.naturalWidth, img.naturalHeight, box ? box : { x: 0, y: 0, w: W, h: H }, focus);
     ctx.save(); ctx.beginPath(); ctx.rect(t.box.x, t.box.y, t.box.w, t.box.h); ctx.clip();
@@ -304,13 +308,18 @@
     const layers = subset || (typeof opts.belowIndex === 'number' ? all.slice(0, Math.max(0, opts.belowIndex)) : all);
     const pal = layout.palette || {};
     ctx.save(); ctx.clearRect(0, 0, W, H);
-    const ib = layout.image && layout.image.w > 0 && layout.image.h > 0 ? { x: layout.image.x / 100 * W, y: layout.image.y / 100 * H, w: layout.image.w / 100 * W, h: layout.image.h / 100 * H } : null;
+    // r60: a Full AI piece is one painted picture that is the whole tile: words, mark and footer are in it. It is drawn whole over
+    // the stage, never fitted to the photograph region or the framing of the plan it was briefed from (15 December 2026: a plan
+    // with a footer band kept its 84% region, so the painting lost its top and bottom and a band of ground showed beneath it)
+    const painted = paintedWhole(layout) && !!images.bg;
+    const ib = !painted && layout.image && layout.image.w > 0 && layout.image.h > 0 ? { x: layout.image.x / 100 * W, y: layout.image.y / 100 * H, w: layout.image.w / 100 * W, h: layout.image.h / 100 * H } : null;
     const bgFill = layout.bg && typeof layout.bg === 'object' ? (() => { const d = layout.bg.dir || 'down'; const g = d === 'right' ? ctx.createLinearGradient(0, 0, W, 0) : d === 'left' ? ctx.createLinearGradient(W, 0, 0, 0) : d === 'up' ? ctx.createLinearGradient(0, H, 0, 0) : ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, layout.bg.from || '#0f171d'); g.addColorStop(1, layout.bg.to || layout.bg.from || '#0f171d'); return g; })() : layout.bg || null;
     const planNoBg = layout.v === 5 && !(layout.regions || []).some(r => r.role === 'background');
     if (!subset) {
       // S29 (PM2): a tile with no imagery always has an opaque ground; without one it exported transparent behind its words and mark
       if (ib || bgFill || planNoBg || layout.noImagery) { ctx.fillStyle = bgFill || pal.primary || '#0f171d'; ctx.fillRect(0, 0, W, H); }
-      if (images.bg && !layout.noImagery) cover(ctx, images.bg, W, H, ib, layout.imageFocus);
+      if (painted) { ctx.fillStyle = '#0f171d'; ctx.fillRect(0, 0, W, H); contain(ctx, images.bg, 0, 0, W, H); }
+      else if (images.bg && !layout.noImagery) cover(ctx, images.bg, W, H, ib, layout.imageFocus);
       else if (!planNoBg && !layout.noImagery) { const g = ib ? ctx.createLinearGradient(0, ib.y, 0, ib.y + ib.h) : ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#1b2a33'); g.addColorStop(1, pal.primary && layout.template !== 'plain' ? pal.primary : '#0f171d'); ctx.fillStyle = g; if (ib) ctx.fillRect(ib.x, ib.y, ib.w, ib.h); else ctx.fillRect(0, 0, W, H); }
     }
     const overflow = [];
@@ -1621,5 +1630,5 @@
   function report(v, val) {
     return { renderer: val.renderer, contract: val.contract || CONTRACT, W: val.W, H: val.H, production: val.production, imageryMissing: val.imageryMissing, unresolved: val.unresolved, subjects: val.subjects ? val.subjects.map(s => ({ id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, covered: s.covered, cropped: s.cropped, by: s.by, confidence: s.confidence })) : undefined, fonts: val.fonts, boxes: val.boxes.map(b => { const o = {}; ['id', 'role', 'type', 'hidden', 'empty', 'dup', 'valid', 'overlaps', 'x', 'y', 'w', 'h', 'ax', 'ay', 'aw', 'ah', 'vx', 'vy', 'vw', 'vh', 'lines', 'chars', 'px', 'contentH', 'overflowH', 'overflowW', 'broken', 'mark', 'asset', 'src', 'contrast', 'contrastMin', 'rotate', 'opacity', 'alpha', 'occluded', 'occludedBy', 'groundLum', 'markFill', 'multicolour', 'inkL', 'inkN', 'inkLost', 'inkWeak', 'inkCovered', 'inkLocal', 'inkMean', 'inkRun', 'inkWhere', 'inkBoundary', 'inkGround', 'inkUnresolved', 'bg', 'emphasis'].forEach(k => { if (b[k] !== undefined) o[k] = typeof b[k] === 'number' ? Math.round(b[k] * 1000) / 1000 : b[k]; }); return o; }), clientIssues: val.issues.map(i => i.code + ':' + i.layers.join(',')) };
   }
-  window.STRender = { RENDERER, CONTRACT, draw, render, toBlob, loadImage, stageSize, wrap, wrapText, layoutText, displayedText, ensureFonts, familyAvailable, measure, layoutRules, markConstraints, safeArea: safeAreaOf, validate, qualityOf, designScore, repair, markVariants, variants, nearestVariant, styles, variantsAsync, stylesAsync, styleLayout, STYLES, preloadStyles, FONT_CATALOGUE, fontEntry, fontWeight, loadFace, ICONS, report, zip, colourRGBA, regionStats, markStats, markReadability, markRegion, occlusionOf, contrastOf, coverTransform, imageToCanvas, canvasToImage, panFocus, subjects, subjectCoverage, frameSuggest };
+  window.STRender = { RENDERER, CONTRACT, draw, render, paintedWhole, toBlob, loadImage, stageSize, wrap, wrapText, layoutText, displayedText, ensureFonts, familyAvailable, measure, layoutRules, markConstraints, safeArea: safeAreaOf, validate, qualityOf, designScore, repair, markVariants, variants, nearestVariant, styles, variantsAsync, stylesAsync, styleLayout, STYLES, preloadStyles, FONT_CATALOGUE, fontEntry, fontWeight, loadFace, ICONS, report, zip, colourRGBA, regionStats, markStats, markReadability, markRegion, occlusionOf, contrastOf, coverTransform, imageToCanvas, canvasToImage, panFocus, subjects, subjectCoverage, frameSuggest };
 })();

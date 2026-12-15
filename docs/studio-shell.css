@@ -1175,6 +1175,8 @@ body.in-studio #studio-root{height:100%}
 #studio-root .st .st-share-field .st-lbl{margin:0}
 /* r59: an address box that is masked without being a password box, so a password manager does not fill it */
 #studio-root .st .st-secret:not(:placeholder-shown){-webkit-text-security:disc}
+/* r60: the note that a review's findings or correction belong to another picture */
+#studio-root .st .st-cd-otherpic{padding:10px 12px;border:1px dashed var(--sk-line-2);border-radius:10px;line-height:1.45}
 #studio-root .st .st-seg{display:inline-flex;padding:3px;border:1px solid var(--sk-line-2);border-radius:999px;background:var(--sk-bg)}
 #studio-root .st .st-seg button{appearance:none;border:0;background:transparent;color:var(--sk-sub);font:inherit;font-size:12.5px;font-weight:600;padding:6px 14px;border-radius:999px;cursor:pointer;transition:background .18s var(--sk-ease-out),color .18s var(--sk-ease-out)}
 #studio-root .st .st-seg button:hover{color:var(--sk-ink)}

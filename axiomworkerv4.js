@@ -14384,7 +14384,7 @@ async function briefCron(env) {
 // ==============================================================================
 // S20: a locked layer may change only these without an explicit unlock: its name in the layers list (what the artwork shows is not touched)
 const ST_LOCK_FREE = ['name', 'renamed', 'locked'];
-const AXIOM_BUILD = '2026-12-15.studio-p84';
+const AXIOM_BUILD = '2026-12-15.studio-p85';
 // the source revision this module was uploaded from: tools/deploy-worker.sh writes the git revision here in the copy it uploads
 // (the file in the repository always says 'dev'). Reported on the key-gated status routes only.
 const AXIOM_REV = 'dev';
@@ -25350,6 +25350,13 @@ const AXIOM_WORKER = {
           const ins = row ? pjs(row.data, {}) : null; if (!ins || !ins.fix) return jsonResp({ error: 'unknown_inspection', detail: 'No inspection with a correction to apply.' }, 404);
           if (await env.MIND_DB.prepare("SELECT id FROM studio_events WHERE project=? AND kind='inspection_applied' AND data LIKE ? LIMIT 1").bind(p.id, '%"eid":"' + ins.eid + '"%').first()) return jsonResp({ error: 'already_applied', status: 409 }, 409);
           const pair = await stAsset(env, ins.asset); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404);
+          // p85: a correction to the picture belongs to the picture it was written for. "Apply anyway" is for a review of an earlier
+          // state of the same piece; it never carries an edit of one picture onto another (15 December 2026: an edit written for
+          // variation 1's haul truck was forced onto variation 3, a different painting, and a render was spent on it)
+          if (ins.version && pair.asset.current && ins.version !== pair.asset.current && (ins.fix.kind === 'edit' || ins.fix.kind === 'render')) {
+            const judged = await stVersion(env, ins.version); const curV = await stCurrent(env, pair.asset); const keyOf = v => (v && v.image && v.image.key) || '';
+            if (judged && curV && keyOf(judged) !== keyOf(curV) && (ins.fix.kind === 'edit' || curV.mode === 'finished')) return jsonResp({ error: 'other_picture', detail: 'This correction was written for another picture (the one on version ' + ins.version + '), so it is not applied to this one. Review the current picture to get a correction for it. Nothing was spent.', version: ins.version, current: pair.asset.current }, 409);
+          }
           if (ins.version && pair.asset.current && ins.version !== pair.asset.current && !sb.force) return jsonResp({ error: 'stale', detail: 'This inspection judged version ' + ins.version + '; the asset is now at ' + pair.asset.current + '. Inspect the current version instead, or send force:true to apply the correction anyway.', version: ins.version, current: pair.asset.current }, 409);
           const instruction = stStr(sb.instruction, 600).trim() || ins.fix.instruction; const kind = ins.fix.kind; let job = null;
           // p76: a correction that names a layer is scoped to it, as an edit made with that layer selected is

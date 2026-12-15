@@ -4942,3 +4942,57 @@ it rode on was lost.
 Harness: `tests/studio-share-browser.mjs` SB4 (not a password box, marked to be skipped, still masked, what is not an address
 is never sent) and SB5 (the sheet connection box).
 
+---
+
+## 76. A Full AI piece is drawn as the picture that was painted; a picture's correction stays with that picture (build `2026-12-15.studio-p85`, page `?v=r60`; 15 December 2026)
+
+### 76.1 The report
+
+A Full AI, Express build piece (MCA, Careers in mining, Facebook 1:1) showed in the Studio with its headline cut off at the top,
+a teal band across the bottom, and no logo: on the canvas and on all five variation thumbnails. The Creative Partner "did not
+really do anything to fix it".
+
+### 76.2 What was found
+
+- **The painting was whole and correct.** The file on storage was 2048 x 2048 with the headline, the figure pill, the white
+  footer band, the address and the logo all in it. The export, the client's review page and the Partner's review read that
+  file, which is why the review said "ship".
+- **The Studio drew it wrong.** The plan the painting was briefed from had a photograph region over the top 84% of the tile
+  and a white footer band below it. When a Full AI render lands the version keeps the plan (`layers: []`, `baked`, `finished`)
+  including that region as `layout.image`. `draw` in `docs/studio-render.js` fitted the whole painting into the region: a
+  square picture in a 100 x 84 box loses 8% at the top and 8% at the bottom, and the last 16% of the tile is filled with the
+  palette's primary colour. A plan whose photograph fills the tile (most of them) never showed it.
+- **The Partner applied a correction written for another picture.** Five variations were painted; the review read the first to
+  land and offered "Remove the CAT badge ... on the haul truck". With variation 3 chosen (another painting, no truck) the card
+  still offered it under "Apply the correction to the current version anyway", and `/studio/inspection/apply` with `force`
+  sent it to the image model as an edit of variation 3: one paid render for a fault that picture never had. The review of the
+  result then said "ship", of a picture the Studio was still drawing cropped.
+
+### 76.3 The change
+
+- **Renderer (page).** `paintedWhole(layout)`: `finished`, `baked` named, no live layers. Such a piece is drawn whole over the
+  stage (`contain`, so a painting of another shape is shown whole on plain ground, never cropped), and `layout.image` and
+  `layout.imageFocus` are not applied to it. A Full AI plan not yet painted still has its layers and is drawn as the plan. The
+  stored layout is not changed, so every existing version is drawn correctly without a migration, and the plan stays on record
+  for a later switch to editable. The Framing field is not shown for a painted piece.
+- **Worker.** `/studio/inspection/apply`: when the review judged another version and its correction is to the picture (`edit`,
+  or `render` on a Full AI piece), the picture on the judged version is compared with the current one by its storage key. If
+  they differ the answer is `409 other_picture`, forced or not; nothing is queued and nothing is recorded as applied. The same
+  picture on a later version (a variation picked, a caption edited) still takes the correction when forced, and corrections to
+  the layout or the words are forced as before.
+- **Partner card (page).** A review that read another picture of a Full AI piece says so in its one sentence, does not list
+  that picture's findings as work to do, and offers no correction; a review of the current picture is the one button above,
+  its cost stated. On an editable piece whose photograph was replaced, the layout findings stay and only the picture's
+  correction is withheld.
+
+### 76.4 Evidence and limits
+
+- `tests/studio-finished-draw-browser.mjs` (13): top and bottom edges on the tile, no ground band, framing ignored, another
+  shape shown whole, editable compositions and unpainted plans unchanged.
+- `tests/studio-otherpicture-worker.mjs` (3) and `tests/studio-otherpicture-browser.mjs` (2, the second sees the real page
+  draw a painted piece with the 84% region whole).
+- Not done: the shape of a landed painting is not compared with the format (a square painting for a 4:5 slot would be shown
+  whole with ground beside it and would export as it is); only the first variation to land is reviewed, so a picked variation
+  still needs one press of Review before it can be approved.
+- The one render spent on the wrong correction (version 12 of the piece in the report) is in its History; nothing was removed.
+
