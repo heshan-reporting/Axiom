@@ -311,6 +311,10 @@ server on a fixed port in the 8766-8776 range and kills it at the end.
   browser-only note in Checks and on the approval).
 - The UI debt closed (`CREATIVE-STUDIO.md` s.58): `studio-s32-browser.mjs` (one project read per finished job, a quiet canvas
   with nothing selected, stage heads under 180 px at 1366 x 768).
+- House reference pictures (`CREATIVE-STUDIO.md` s.73): `studio-house-refs-worker.mjs` (the flag and its refusals, a project
+  with no references given its campaign's house pictures and never another campaign's, a project's own references first, a
+  new-AI-concept brief given none, the image model, a client with no flagged artwork unchanged, readiness) and
+  `studio-house-test.py` (`tools/studio-house.py`: a preview unless confirmed, selection, `--off`, `--list`).
 - The rest: the modules named in each file's header.
 
 Confidential material never belongs here: fixtures are synthetic. A live,

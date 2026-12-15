@@ -4697,3 +4697,95 @@ half of 72.4: the split has now run once against live data.
 - **Test.** `tests/studio-clientsplit-worker.mjs` CS7 (7 in all), which failed before the fix: a dry run after the split
   answers `already` and `marks.hasLogo`, and after three confirmed runs the client's mark is still the wordmark.
 - **No page change**: the page stays `?v=r57` and still needs build 82.
+
+## 73. House reference pictures: the client's own published work stands in when a project has none (branch `claude/house-reference-pictures`, not in a build yet; 15 December 2026)
+
+Asked by the owner on 15 December 2026: every new creative for a client should look like that client's live work without
+anyone adding references to each project, and the words "new AI concept" in a brief switch that off. References belong to one
+project (`studio_references`); the artwork memory (`engine_art`) belongs to the client but reached the models as descriptions
+only. An artwork flagged as a **house reference** is now also a picture. No build or page number moves here: the Studio session
+folds this branch into its next release.
+
+### 73.1 The flag
+
+`engine_art.meta.house` is `true` or absent, with `meta.houseSet {by, at}`. No new table or column.
+
+- **At filing.** `POST /engine/artwork {..., meta: {house: true}}`; the answer carries `house: true`. Any other value is not
+  stored. `tools/engine-ingest.py <folder> --ns <ns> --kinds artwork --house` files a folder of images flagged.
+- **On artwork already on file.** `POST /engine/artwork/house {ns, id | ids[], house: true|false}` (`engineArtworkHouse`), full
+  role. Every id is checked before anything is written: `unknown_artwork` (404), `artwork_not_owned` (403, the artwork is
+  another client's), `missing_ns`, `missing_id`, `too_many` (over 60), `bad_house`. The answer lists each artwork with
+  `changed`, and a `warning` when a flagged artwork is not described yet. A guest link is refused for a live client
+  (`guest_live_memory`, `axGuestGuard`), a link scoped to named clients for any other client's artwork (`axScopeGuard`).
+- **Reading.** `GET /engine/artworks?ns=&house=1` lists only the house references.
+- **Tool.** `tools/studio-house.py --ns <ns> --match "<words in the title>" [--campaign <id>] [--id <artwork id>] [--off]`
+  previews, and writes with `--confirm`; `--list` reads the house references now.
+
+### 73.2 What a project is given
+
+In `stRefBundle`, after the project's own references: while a picture slot is free (the stage's limit, 2 at the brief stages,
+unchanged), the slot is filled from `stHouseArt` - flagged and described artwork of **this campaign first, then artwork filed
+without a campaign, never another campaign's**, newest first. A project with no campaign is offered only the client-wide ones.
+Each picture is read from R2 by `stRefImage`, under the same 4.5 MB limit as every reference picture; one that is missing or
+too large is skipped and the next stands in. An artwork whose description starts `[not yet described]` is not used.
+
+- A project's own references always come first and are never displaced: two of its own means no house picture.
+- A house picture is a reference row of purpose `house` (stance respect, never a constraint), so it is not placement
+  evidence and is not read as an approved design. Its text is the catalogue description.
+- **The pack** (`stReferencePack`) lists them under "HOUSE REFERENCES - THE CLIENT'S OWN PUBLISHED WORK ...", after the
+  project's groups and before "AVOID", each as `[artwork id] title (house; from the client's artwork memory, campaign x) -
+  description [attached as an image]`. The record gains `house: [{id, name, campaign}]` and `groups.house`.
+- **The manifest** ("What informed this creative?") names them in `references.attached` (purpose `house`) and in
+  `references.house`; `stUsed` names them from the pack record.
+- **The image model.** A plan may name a house reference's artwork id on a region. `stRefsForGemini` resolves an id that is
+  not one of the project's references through `stHouseRef`: this client's flagged artwork only, of this campaign or none
+  (another campaign's is listed among the excluded references with the reason), sent with the role "house reference ... start
+  from its look, never copy its words, figures or claims".
+- The team's choice still decides: reference mode `none` or `chosen` leaves the house pictures out, and the manifest's omitted
+  list says so, as for any reference.
+- `stSuggestFingerprint` includes which house references are on offer, so suggestions go stale when they change.
+
+**A client with no flagged artwork is unchanged**: the same text, the same pack record (no `house` key, no `groups.house`), the
+same manifest and the same fingerprint as before this change.
+
+### 73.3 A new AI concept gets none
+
+`stNewConcept(project)` answers `field` when the brief has `look: 'new'`, `words` when the project title or the brief's text
+(the five brief fields, the requirement items, the topics) says "new AI concept", "new creative direction" / "fresh creative
+direction", or "totally | completely | entirely | wholly new | fresh creative | concept | direction | look | design | idea".
+`look: 'house'` answers the question whatever the words say. `stBriefNorm` keeps `look` only as `new` or `house`. **The page
+has no control for `look` yet**: only the brief's words set it from the page.
+
+When it applies, no house picture is attached to any model call, the pack ends with "NEW CONCEPT: the brief asks for a new
+creative direction, so the client's house reference pictures (n on file) are not attached ...", the manifest's `omitted` list
+carries `house reference pictures` with the reason (set on the brief, or in its words), and `stRefsForGemini` refuses a house
+reference a plan names. The project's own references are not affected.
+
+### 73.4 Readiness
+
+`brandWorkspace` answers `house {n, items}` for the scope (the campaign's and the client-wide ones; described only) and marks
+those artworks `house: true`. In `brReadiness`, when the scope has no brand or approved reference on any project but has house
+references, `no_approved_reference` is not raised as a gap: it is answered under a new `covered` list, `{code, by: 'house', n,
+text}`, which says the house references stand in as the pictures. `GET /brand/inventory` carries `covered`, and its `artwork`
+entry says how many are house references. `placement_unobserved` still stands: where the mark sits is learned only from
+approved references.
+
+### 73.5 Not verified here
+
+- Nothing here has run on live: not the flag route, not D1's `json_extract(meta,'$.house')=1` against a JSON `true` (it holds
+  in the harness's SQLite), and no real model has been shown a house picture.
+- What the pictures do to the output is not measured. Two pictures at the brief stages is the existing limit, not a tested
+  choice for this use.
+- The page shows none of this: no badge on a house reference in Brand memory, no `covered` line, no `look` control.
+- The describer was mocked; the 4.5 MB limit is exercised by the existing reference tests, not again here.
+
+Harness: `tests/studio-house-refs-worker.mjs` (9), `tests/studio-house-test.py` (10), `tests/engine-ingest-test.py` (25).
+
+### 73.6 After the deploy
+
+1. `python3 tools/studio-house.py --ns mca --match "Live Meta ad" --key $AXIOM_KEY` and read the preview, then `--confirm`.
+   Run `--list` afterwards. Artwork still `[not yet described]` is flagged but not attached until
+   `POST /engine/artwork/describe` has filled it in.
+2. Where a full-size copy of a published piece exists, file it (`engine-ingest.py ... --house`) and take the flag off the
+   small Ad Library copy (`--id <id> --off`): the newest of a campaign is attached first, but both would be on offer.
+3. Check one project: `GET /studio/get?id=` then a brief run, and read "What informed this creative?" for the house ids.

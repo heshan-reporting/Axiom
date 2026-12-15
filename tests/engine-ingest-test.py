@@ -95,6 +95,13 @@ arts = [c[1] for c in calls if c[0] == '/engine/artwork']
 t('artwork uploads carry the shelf for their Mind document and the campaign from the folder', len(arts) == 3 and all(a['mindNs'] == 'mca_creative' and a['meta']['campaign'] == 'art' for a in arts), arts and {k: v for k, v in arts[0].items() if k != 'imageB64'})
 state2 = json.load(open(os.path.join(pack2, mod.STATE)))
 t('the failed image is not remembered, so the next run retries it', set(state2) == {'art/stored-only.png', 'art/fine.png'}, list(state2))
+t('without --house no upload carries the house flag', all('house' not in a['meta'] for a in arts), [a['meta'] for a in arts])
+# -- house references (15 December 2026): --house files the images flagged, so the Studio attaches them as pictures --
+calls.clear()
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    mod.main([pack2, '--ns', 'mca', '--key', 'k', '--pace', '0', '--kinds', 'artwork', '--house', '--force'])
+arts = [c[1] for c in calls if c[0] == '/engine/artwork']
+t('--house files each image as a house reference', len(arts) == 3 and all(a['meta'].get('house') is True and a['meta']['campaign'] == 'art' for a in arts), [a['meta'] for a in arts])
 # -- P51: the run ends with a receipt of what the Studio learned, read from the worker's answers --
 calls.clear(); out = io.StringIO()
 with contextlib.redirect_stdout(out):
