@@ -76,8 +76,8 @@ await t('the reviewer sees an allow-list: the shared assets only, their current 
 
 await t('a comment can be pinned to the tile; the agency sees it on the thread; a comment on a version that has been superseded is refused', async () => {
   const g = (await rev('GET', '/review/get', null, TOKEN)).d; const a = g.assets[0];
-  const c = await rev('POST', '/review/comment', { asset: A, version: a.version.id, text: 'Make the headline bigger', pin: { x: 30.25, y: 18 }, author: 'Tania' }, TOKEN); eq(c.status, 200, JSON.stringify(c.d));
-  const rows = (await req('GET', '/studio/review?project=' + P, null, 'read-key')).d.review; eq(rows.map(x => [x.kind, x.text, x.pin, x.author, x.status]), [['comment', 'Make the headline bigger', { x: 30.3, y: 18 }, 'Tania', 'open']]);
+  const c = await rev('POST', '/review/comment', { asset: A, version: a.version.id, text: 'Make the headline bigger', pin: { x: 30.25, y: 18 }, author: 'Morgan' }, TOKEN); eq(c.status, 200, JSON.stringify(c.d));
+  const rows = (await req('GET', '/studio/review?project=' + P, null, 'read-key')).d.review; eq(rows.map(x => [x.kind, x.text, x.pin, x.author, x.status]), [['comment', 'Make the headline bigger', { x: 30.3, y: 18 }, 'Morgan', 'open']]);
   ok((await req('GET', '/studio/get?id=' + P)).d.thread.some(e => e.kind === 'client_review' && /Comment through the review link .* on Myth tile/.test(e.text) && /name as given, not verified/.test(e.text)), 'on the thread, the name labelled as given');
   eq((await rev('POST', '/review/comment', { asset: A, version: 'vold', text: 'x' }, TOKEN)).d.error, 'stale_version');
   eq((await rev('POST', '/review/comment', { asset: HIDDEN, version: 'x', text: 'x' }, TOKEN)).status, 404);
@@ -86,11 +86,11 @@ await t('a comment can be pinned to the tile; the agency sees it on the thread; 
 
 await t('a client approval waits for the agency\'s own approval, is of that exact version, and stops standing when a new version is made', async () => {
   let a = (await rev('GET', '/review/get', null, TOKEN)).d.assets[0];
-  const early = await rev('POST', '/review/decision', { asset: A, version: a.version.id, decision: 'approve', author: 'Tania' }, TOKEN); eq(early.d.error, 'not_ready_for_client');
+  const early = await rev('POST', '/review/decision', { asset: A, version: a.version.id, decision: 'approve', author: 'Morgan' }, TOKEN); eq(early.d.error, 'not_ready_for_client');
   await req('POST', '/studio/approve', { asset: A, part: 'copy', decision: 'approve', reason: 'agency ok' }); await req('POST', '/studio/approve', { asset: A, part: 'design', decision: 'approve', reason: 'agency ok' });
   a = (await rev('GET', '/review/get', null, TOKEN)).d.assets[0]; eq(a.agencyApproved, true);
-  const ap = await rev('POST', '/review/decision', { asset: A, version: a.version.id, decision: 'approve', author: 'Tania' }, TOKEN); eq(ap.status, 200, JSON.stringify(ap.d));
-  a = (await rev('GET', '/review/get', null, TOKEN)).d.assets[0]; eq([a.decision.kind, a.decision.author], ['approve', 'Tania']);
+  const ap = await rev('POST', '/review/decision', { asset: A, version: a.version.id, decision: 'approve', author: 'Morgan' }, TOKEN); eq(ap.status, 200, JSON.stringify(ap.d));
+  a = (await rev('GET', '/review/get', null, TOKEN)).d.assets[0]; eq([a.decision.kind, a.decision.author], ['approve', 'Morgan']);
   const { v } = await curV(P, A); await req('POST', '/studio/version', { asset: A, copy: Object.assign({}, v.copy, { headline: 'Not a subsidy. Never was.' }), layout: v.layout, note: 'client asked for a bigger headline' });
   const r = (await rev('GET', '/review/get', null, TOKEN)).d.assets[0]; eq([r.state, r.title], ['in_revision', 'Myth tile'], 'the new version is not shown until it is validated');
   await measure(P, A); const r2v = (await rev('GET', '/review/get', null, TOKEN)).d.assets[0]; eq([r2v.state, r2v.version.n, r2v.decision], ['ready', 2, null], 'the earlier approval does not carry to the new version');
@@ -112,9 +112,9 @@ await t('the delivery manifest records the client\'s decision and, when asked, l
   const lastManifest = () => { const keys = Array.from(r2.keys()).filter(k => /\/export\/[^/]+\.json$/.test(k)); return JSON.parse(r2.get(keys[keys.length - 1]).v.toString()); };
   let j = await run((await req('POST', '/studio/job', { project: P, stage: 'export', input: { assets: [A], requireClient: true }, idem: 'x1' })).d.job); eq(j.state, 'done', j.error);
   ok(lastManifest().excluded.some(x => x.asset === A && /approved an earlier version/.test(x.why)), JSON.stringify(lastManifest().excluded));
-  const a = (await rev('GET', '/review/get', null, TOKEN)).d.assets[0]; await rev('POST', '/review/decision', { asset: A, version: a.version.id, decision: 'approve', author: 'Tania' }, TOKEN);
+  const a = (await rev('GET', '/review/get', null, TOKEN)).d.assets[0]; await rev('POST', '/review/decision', { asset: A, version: a.version.id, decision: 'approve', author: 'Morgan' }, TOKEN);
   j = await run((await req('POST', '/studio/job', { project: P, stage: 'export', input: { assets: [A], requireClient: true }, idem: 'x2' })).d.job);
-  const row = lastManifest().assets.find(x => x.asset === A); ok(row && row.client.decision === 'approve' && row.client.current && row.client.by === 'Tania', JSON.stringify(row && row.client));
+  const row = lastManifest().assets.find(x => x.asset === A); ok(row && row.client.decision === 'approve' && row.client.current && row.client.by === 'Morgan', JSON.stringify(row && row.client));
 });
 
 await t('a link stops working when revoked or expired; wrong tokens are refused and lock the address out after a dozen tries; another client\'s link sees nothing of this one', async () => {

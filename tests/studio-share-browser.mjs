@@ -19,10 +19,13 @@ const R = '#studio-root ';
 const fx = await makeStudio({ port: +(process.env.SHARE_PORT || 8937), inspect: false });
 const { api } = fx;
 fx.env.AXIOM_GUEST_KEYS = JSON.stringify({ 'guest-key-000001': { n: 'Laura', r: 'full', until: '2099-01-01' } });
-const slack = []; const sheet = [];
+const slack = []; const sheet = []; const hub = [];   // sheet[]: what the shared sheet script was asked to write; hub[]: its pairing, set-up and test calls
+const HUB = 'https://script.google.com/macros/s/AKfycbSECRETdeploy/exec'; const SID = 'SHEETID0000000000000000000000000000000000001'; const SHEET = 'https://docs.google.com/spreadsheets/d/' + SID + '/edit?gid=0#gid=0';
 { const base = globalThis.fetch; globalThis.fetch = async (u, init) => { const s = String(u);
   if (/hooks\.slack\.com/.test(s)) { slack.push(JSON.parse(init.body)); return new Response('ok', { status: 200 }); }
-  if (/script\.google\.com/.test(s)) { sheet.push(JSON.parse(init.body)); return new Response(JSON.stringify({ ok: true, url: 'https://docs.google.com/spreadsheets/d/abc/edit#gid=7' }), { status: 200 }); }
+  if (/script\.google\.com/.test(s)) { const b = JSON.parse(init.body); const J = o => new Response(JSON.stringify(o), { status: 200 });
+    if (b.pieces) { sheet.push(b); return J({ ok: true, url: 'https://docs.google.com/spreadsheets/d/' + SID + '/edit#gid=7' }); }
+    hub.push(b); return J(b.claim ? { ok: true, claimed: true } : { ok: true, url: 'https://docs.google.com/spreadsheets/d/' + SID + '/edit', title: 'MCA - Creative Studio review' }); }
   return base(u, init); }; }
 const T = runner('studio-share-browser (sharing with a client in one press; where each piece stands; where the replies go)');
 const until = async (fn, what, ms = 9000) => { const t0 = Date.now(); let last; while (Date.now() - t0 < ms) { last = await fn(); if (last) return last; await new Promise(r => setTimeout(r, 150)); } throw new Error('timed out: ' + what + ' (last: ' + JSON.stringify(last) + ')'); };
@@ -87,7 +90,7 @@ await T.t('SB3 each piece with the client says where it stands: not opened, seen
   await page.waitForSelector(board + '.st-share-piece'); let s = await stands(); eq(s.length, 2, 'the two shared pieces, not the third: ' + s); ok(s.every(x => /Not opened yet/.test(x)), s.join(' | '));
   eq((await client(TOKEN, 'GET', '/review/get')).status, 200); await look(page);
   await until(async () => (await stands()).every(x => /Seen, no reply yet/.test(x)), 'seen');
-  await client(TOKEN, 'POST', '/review/decision', { asset: A, version: await curOf(A), decision: 'changes', text: 'Softer please', author: 'Tania' });
+  await client(TOKEN, 'POST', '/review/decision', { asset: A, version: await curOf(A), decision: 'changes', text: 'Softer please', author: 'Morgan' });
   await api('POST', '/studio/approve', { asset: B, part: 'copy', decision: 'approve', reason: 'agency ok' });
   await client(TOKEN, 'POST', '/review/decision', { asset: B, version: await curOf(B), decision: 'approve', author: 'Dee' }); await look(page);
   s = await until(async () => { const x = await stands(); return /Changes requested/.test(x[0]) && /Approved by Dee/.test(x[1]) ? x : null; }, 'the two decisions');
@@ -116,7 +119,7 @@ await T.t('SB4 where replies go is said; staff connect Slack from the panel, a w
   eq(await page.inputValue(setup + 'input[aria-label="Slack webhook address"]'), '', 'the address is not left on screen'); ok(!/SECRET/.test(await page.textContent(R + '.st-review')), 'nor anywhere in the panel');
   slack.length = 0; await page.click(setup + 'button:has-text("Send a test")');
   await until(async () => /Slack: a test message was sent/.test(await page.textContent(setup + '[role=status]').catch(() => '')), 'the test result'); eq(slack.length, 1);
-  await client(TOKEN, 'POST', '/review/comment', { asset: A, version: await curOf(A), text: 'And a new photo', author: 'Tania' }); await until(async () => slack.length >= 2, 'the reply reached Slack'); ok(/And a new photo/.test(slack[1].text), slack[1].text);
+  await client(TOKEN, 'POST', '/review/comment', { asset: A, version: await curOf(A), text: 'And a new photo', author: 'Morgan' }); await until(async () => slack.length >= 2, 'the reply reached Slack'); ok(/And a new photo/.test(slack[1].text), slack[1].text);
   await shot(page, '4-connections', R + '.st-review'); await page.click(setup + 'button:has-text("Close")');
   const guest = await fx.open({ viewport: { width: 1280, height: 900 }, key: 'guest-key-000001' }); await guest.waitForSelector(R + '.st-lib', { timeout: 20000 });
   const gp = (await fx.handler.fetch(new Request(W + '/studio/project', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Axiom-Key': 'guest-key-000001' }, body: JSON.stringify({ ns: 'mca', campaign: 'hoof', title: 'Laura tries it', brief: { objective: 'o', message: 'm', channels: ['facebook'], deliverable: 'copy', campaignConfirmed: true } }) }), fx.env, { waitUntil() {} }).then(r => r.json())).id;
@@ -127,19 +130,29 @@ await T.t('SB4 where replies go is said; staff connect Slack from the panel, a w
   await guest.ctxB.close();
 });
 
-await T.t('SB5 a connected sheet says when it was last written, opens, and is brought up to date in one press', async () => {
-  const conn = R + '.st-review .st-share-conn ';
-  eq((await api('POST', '/studio/connections', { ns: 'mca', sheet: 'https://script.google.com/macros/s/AKfycbSECRETdeploy/exec' })).sheet, true);
-  await look(page); await page.reload(); await page.waitForFunction(() => typeof go === 'function' && typeof studioInit === 'function'); await page.evaluate(() => go('studio'));
-  await page.waitForSelector(R + '.st-review, ' + R + '.st-lib tbody tr', { timeout: 20000 }); if (!(await page.$(R + '.st-review'))) await toReview(page);
-  await until(async () => /Google Sheet on, nothing written yet/.test(await page.textContent(conn)), 'the sheet is connected');
+await T.t('SB5 staff pair the shared sheet script once, then connect the client\'s sheet by its ordinary address; it says when it was written, opens, and is brought up to date in one press', async () => {
+  const conn = R + '.st-review .st-share-conn '; const setup = R + '.st-offer-box[aria-label="Connections"] '; const said = () => page.textContent(setup + '[role=status]').catch(() => '');
+  const hubIn = setup + 'input[aria-label="Sheet connection address"]'; const sheetIn = setup + 'input[aria-label="Google Sheet address"]';
+  await page.click(conn + 'button:has-text("Connections")'); await page.waitForSelector(setup);
+  ok(await page.isDisabled(sheetIn), 'a client\'s sheet waits for the sheet connection'); ok(/once for every client/i.test(await page.textContent(setup)), 'and the box says the connection is set once');
+  await page.fill(hubIn, SHEET); await page.click(setup + 'button:has-text("Save")'); await until(async () => /script\.google\.com\/macros/.test(await said()), 'a sheet pasted as the connection is explained'); eq(hub.length, 0);
+  await page.fill(hubIn, HUB); await page.click(setup + 'button:has-text("Save")'); await until(async () => /Sheet connection on/.test(await page.textContent(setup)), 'the connection is paired');
+  eq(hub.length, 1); ok(hub[0].claim && hub[0].claim.length >= 40, 'the Studio made the key itself'); eq(await page.$(hubIn), null, 'the address is not left on screen, and is not asked for again');
+  ok(!(await page.isDisabled(sheetIn)), 'now a sheet can be connected');
+  await page.fill(sheetIn, HUB); await page.click(setup + 'button:has-text("Save")'); await until(async () => /docs\.google\.com\/spreadsheets/.test(await said()), 'the script pasted as a sheet is explained');
+  await page.fill(sheetIn, SHEET); await page.click(setup + 'button:has-text("Save")'); await until(async () => /Google Sheet on, nothing written yet/.test(await page.textContent(conn)), 'the sheet is connected');
+  eq([hub.length, hub[1].setup, hub[1].sheet], [2, true, SID], 'the sheet was laid out as it was connected'); ok(/MCA - Creative Studio review/.test(await page.textContent(R + '.st-review')), 'the sheet is named, so the right one is seen to be connected');
+  eq(await page.getAttribute(conn + 'a:has-text("Open the sheet")', 'href'), 'https://docs.google.com/spreadsheets/d/' + SID + '/edit', 'the sheet opens before anything is written');
+  ok(!new RegExp('SECRET|' + hub[0].claim).test(await page.textContent(R + '.st-review')), 'no secret is on screen');
+  await page.click(setup + 'button:has-text("Send a test")'); await until(async () => /Google Sheet: the connection opened the sheet/.test(await said()), 'the test result'); eq([hub.length, hub[2].ping, hub[2].sheet], [3, true, SID]);
+  await shot(page, '5a-sheet-connections', R + '.st-review'); await page.click(setup + 'button:has-text("Close")');
   sheet.length = 0; await page.click(conn + 'button:has-text("Update the sheet now")');
   await until(async () => /Google Sheet updated/.test(await page.textContent(conn)), 'the sheet was written'); eq(sheet.length, 1); eq(sheet[0].pieces.map(x => x.id), [A, B]);
-  eq(await page.getAttribute(conn + 'a:has-text("Open the sheet")', 'href'), 'https://docs.google.com/spreadsheets/d/abc/edit#gid=7'); await shot(page, '5-sheet-connected', R + '.st-review');
+  eq(await page.getAttribute(conn + 'a:has-text("Open the sheet")', 'href'), 'https://docs.google.com/spreadsheets/d/' + SID + '/edit#gid=7', 'then it opens at the project\'s tab'); await shot(page, '5-sheet-connected', R + '.st-review');
 });
 
 await T.t('SB6 a link from Slack or the sheet opens the project at Client review', async () => {
-  const link = sheet[0].pieces[0].cells['Content Link']; ok(/#v=studio&sn=mca&sp=/.test(link), link);
+  const link = sheet[0].pieces[0].cells['Open in the Creative Studio']; ok(/#v=studio&sn=mca&sp=/.test(link), link);
   const pg = await fx.open({ viewport: { width: 1440, height: 900 }, go: false });
   await pg.goto('http://127.0.0.1:' + fx.PORT + '/index.html' + link.slice(link.indexOf('#')), { waitUntil: 'domcontentloaded' }); await pg.reload();
   await pg.waitForSelector(R + '.st-review', { timeout: 20000 });
@@ -148,12 +161,12 @@ await T.t('SB6 a link from Slack or the sheet opens the project at Client review
 });
 
 await T.t('SB7 the client page says how many pieces wait for them, confirms what was sent, and the team\'s preview cannot reply', async () => {
-  // the first link: Tania asked for changes to the first piece on it, Dee approved the second (a link shows only its own replies)
+  // the first link: Morgan asked for changes to the first piece on it, Dee approved the second (a link shows only its own replies)
   const url = 'http://127.0.0.1:' + fx.PORT + '/review.html#t=' + encodeURIComponent(TOKEN) + '&w=' + encodeURIComponent(W);
   const viewsOf = async () => (await api('GET', '/studio/shares?project=' + P)).shares.find(x => x.assets.length === 2 && x.views).views;
   const cp = await fx.open({ viewport: { width: 1280, height: 1000 }, go: false }); await cp.goto(url); await cp.waitForSelector('section.card');
   const sum = (await cp.textContent('#sum')).replace(/\s+/g, ' '); ok(/2 pieces/.test(sum) && /1 approved/.test(sum) && /1 with changes requested/.test(sum) && /0 waiting for you/.test(sum), sum);
-  const card = 'section.card:nth-of-type(1)'; await cp.fill('#name', 'Tania'); await cp.fill(card + ' textarea', 'One more thought');
+  const card = 'section.card:nth-of-type(1)'; await cp.fill('#name', 'Morgan'); await cp.fill(card + ' textarea', 'One more thought');
   await cp.click(card + ' button:has-text("Add comment")');
   await until(async () => /Your comment was sent to the agency/.test(await cp.textContent(card + ' [role=status]').catch(() => '')), 'the confirmation');
   ok(/One more thought/.test(await cp.textContent(card + ' ol.comments')), 'and it is in the list'); await shot(cp, '6-client-page');

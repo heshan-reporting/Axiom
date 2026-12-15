@@ -28,6 +28,8 @@ w.answer(/api\.anthropic\.com\/v1\/messages/, async (u, init) => {
   return new Response(JSON.stringify({ content: [{ type: 'text', text }], stop_reason: 'end_turn', model: body.model }), { status: 200 });
 });
 const call = (m, p, b, k) => w.call(m, p, b, k || 'full-key');
+// p84: the one shared sheet script, mocked: gs[] holds what it was asked to write
+const gs = []; w.answer(/script\.google\.com/, async (u, init) => { const b = JSON.parse(init.body); if (b.pieces) gs.push(b); return new Response(JSON.stringify(b.claim ? { ok: true, claimed: true } : { ok: true, url: 'https://docs.google.com/spreadsheets/d/x/edit', title: 'Review' }), { status: 200 }); });
 const run = async job => { let j = job; for (let i = 0; i < 4 && (j.state === 'queued' || j.state === 'running'); i++) j = (await call('POST', '/studio/job/step', { id: j.id })).body.job; return j; };
 const get = async P => (await call('GET', '/studio/get?id=' + P)).body;
 const assetOf = async (P, A) => (await get(P)).assets.find(x => x.id === A);
@@ -170,10 +172,21 @@ await T.t('client review: a finished creative goes in front of the client as its
   ok(it.image && it.image.indexOf('/review/file?asset=' + A) === 0, 'the client is shown a file: ' + it.image);
   eq((await w.call('GET', it.image, null, null, tok)).status, 200, 'the file served is the painted bitmap on record');
   const d = await w.call('POST', '/review/decision', { asset: A, version: v.id, decision: 'approve', author: 'The client' }, null, tok); eq(d.status, 200, JSON.stringify(d.body));
+  // p84: the client's review sheet shows the artwork itself, from an address signed for this version of this shared piece and nothing else
+  eq((await call('POST', '/studio/connections', { ns: 'mca', hub: 'https://script.google.com/macros/s/AKfycbTESTdeploy/exec' })).status, 200);
+  eq((await call('POST', '/studio/connections', { ns: 'mca', sheet: 'https://docs.google.com/spreadsheets/d/SHEETID0000000000000000000000000000000000002/edit' })).body.sheet, true);
+  gs.length = 0; eq((await call('POST', '/studio/sheet/sync', { project: P })).status, 200); const piece = gs.pop().pieces.find(x => x.id === A); const art = piece.cells['Artwork'];
+  ok(new RegExp('^https://newsaus\\.example\\.workers\\.dev/sheet/art\\?a=' + A + '&v=' + v.id + '&s=[0-9a-f]{32}$').test(art), 'the artwork cell is an address for this version: ' + art);
+  eq([piece.cells['Open the artwork'], piece.o.image], [art, art]); ok(/^Version \d+, .*Full AI$/.test(piece.cells['Artwork version']), piece.cells['Artwork version']); ok(/^Approved \(The client, /.test(piece.cells['Client decision on the artwork']), piece.cells['Client decision on the artwork']);
+  const artPath = art.replace(/^https:\/\/[^/]+/, ''); const shown = await w.call('GET', artPath, null, null); eq(shown.status, 200, 'no key and no review token: the signature is the permission');
+  const flip = c => (c === '0' ? '1' : '0'); eq((await w.call('GET', artPath.slice(0, -1) + flip(artPath.slice(-1)), null, null)).status, 404, 'a signature that is not this one opens nothing');
+  eq((await w.call('GET', artPath.replace('&v=' + v.id, '&v=' + v.id + 'x'), null, null)).status, 404, 'nor does it open another version'); eq((await w.call('GET', '/sheet/art', null, null)).status, 404);
+  const hidden = (await assetOf(P, A)) && (await get(P)).assets.find(x => x.id !== A); if (hidden) eq((await w.call('GET', artPath.replace('a=' + A, 'a=' + hidden.id), null, null)).status, 404, 'nor another piece');
   // a new painting has not been read back: the open link says the piece is being revised, and a new link is refused with the reason
   const r = await call('POST', '/studio/finished/regenerate', { asset: A, instruction: 'Cooler light', size: '1K' }); eq(r.status, 200, JSON.stringify(r.body));
   eq((await run((await call('GET', '/studio/job?id=' + r.body.job)).body.job)).state, 'done');
   const a2 = await assetOf(P, A); ok(curOf(a2).image.key !== v.image.key, 'a new bitmap'); eq(a2.readiness.production, false);
+  eq((await w.call('GET', artPath, null, null)).status, 404, 'the sheet\'s address is for the version it was made for: a new painting is not shown through it');
   const g2 = await w.call('GET', '/review/get', null, null, tok); eq(g2.body.assets[0].state, 'in_revision'); ok(!g2.body.assets[0].image, 'the unread bitmap is not shown');
   eq((await w.call('GET', it.image, null, null, tok)).status, 404, 'the earlier bitmap is no longer served as current');
   const sh2 = await call('POST', '/studio/share', { project: P, assets: [A], label: 'Finished round 2' }); eq(sh2.status, 409, JSON.stringify(sh2.body)); eq(sh2.body.error, 'not_reviewable');

@@ -3886,6 +3886,23 @@ the suites use are unchanged. `docs/review.html` has a progress bar, counts, a h
 `tests/studio-clientsplit-worker.mjs` (6), `tests/studio-imagery-rule-worker.mjs` (4); `tests/studio-express-browser.mjs` EB7
 unticks the pre-ticked form before it asserts that nothing makes no link.
 
+**The client's review sheet, rebuilt: one shared script, a sheet's ordinary link, the artwork shown (build
+`2026-12-15.studio-p84`, page `?v=r58`; `CREATIVE-STUDIO.md` s.73).** This replaces the sheet half of the p82 note above
+(`ST_SHEET_ROWS`, a script per spreadsheet, `STUDIO_SHEET_KEY` are gone). ONE Apps Script for the agency
+(`tools/studio-sheet.gs` v2) opens each client's spreadsheet by id; it is paired once (`POST /studio/connections {ns, hub}`:
+the worker makes the key, the script keeps it as `STUDIO_KEY`; KV `studio_sheets._hub`), then a client is its sheet's ordinary
+`docs.google.com` address (`{ns, sheet}`; the script lays the sheet out before it is kept; KV `studio_sheets[<ns>]` = the
+spreadsheet id). The sheet is an Overview (a row a piece, who has the next move), a tab a project copied from the sheet's own
+"Project template" tab, and a Guide; rows and sections are `ST_SHEET_LAYOUT`, sent with every write (`v: 2`, `layout`,
+`pieces[].cells`, `pieces[].o` for the Overview). Rows marked `team` are never written. No section may be named as a row is
+(the script finds a row by its label): "The artwork" over "Artwork". The artwork is shown in the cell from
+`GET /sheet/art?a=&v=&s=` (`stArtServe`; no key, the HMAC signature keyed with the hub key is the permission; one version of
+one shared piece; route policy `token`). Everything supplied by a client is written as rich text, never a formula.
+`/studio/connections` answers `{slack, sheet, hub, sheetUrl, sheetTitle}` and never the script's address or the key. Not
+verified: the script has never run in Google (stand-in only), so `IMAGE()` on the worker's address is unseen. Harness:
+`tests/studio-sheet-script-test.mjs` (7), `tests/studio-clientnotify-worker.mjs` (9), `tests/studio-s2-worker.mjs`,
+`tests/studio-share-browser.mjs` (7).
+
 **The split ran on live on 14 December 2026; build p83 corrects its dry run (`CREATIVE-STUDIO.md` s.72.5).** Hands Off Our
 Fuel is a client on live (`hoof`); MCA no longer holds the campaign. A dry run made after the split read the wordmark from the
 first client's kit, which no longer has the campaign, and said the new client would have no logo. The plan now carries

@@ -4610,6 +4610,8 @@ named `TEST ...`. `STUDIO_NOTIFY_TESTS=0` leaves test projects out of both.
 
 ### 71.7 Not verified here, and the owner's steps
 
+(From p84 the sheet side of s.71.4 to s.71.7 is replaced by s.73: one shared script, a sheet's ordinary link, the artwork shown.)
+
 Slack and Google are mocked in every harness: no message has been sent to a real channel and no real spreadsheet has been
 written. The Apps Script runs here against a stand-in spreadsheet (`tests/studio-sheet-script-test.mjs`), not in Google. A
 Google Workspace that does not allow a web app open to "Anyone" would refuse the worker; the route then needs a service account
@@ -4697,3 +4699,110 @@ half of 72.4: the split has now run once against live data.
 - **Test.** `tests/studio-clientsplit-worker.mjs` CS7 (7 in all), which failed before the fix: a dry run after the split
   answers `already` and `marks.hasLogo`, and after three confirmed runs the client's mark is still the wordmark.
 - **No page change**: the page stays `?v=r57` and still needs build 82.
+
+---
+
+## 73. The client's review sheet, rebuilt: one shared script, a sheet's ordinary link, the artwork shown (build `2026-12-15.studio-p84`, page `?v=r58`, 15 December 2026)
+
+The owner, 15 December 2026, on connecting MCA's sheet the p82 way (a script pasted into each client's spreadsheet): "no i
+don't wanna connect it there connect the sheet in the background and also the sheet is empty create a template ... look at
+the errors or faults and frustrations regarding the current sheet and create the perfect sheet for us", and then: "i want to
+include the artwork that has been created in the creative studio to be shown on Google sheet.. add a link as well as the
+actual creative". This section replaces what s.71.4 to s.71.7 say about the sheet. Slack is unchanged.
+
+### 73.1 What was wrong with the content calendar as a review record
+
+Read from the live "MCA x VIC Election - Content Calendar" (read only; it is not touched): no frozen labels or header, so the
+row names scroll away; no colour on a decision; five fonts and sizes; merges that differ by tab; labels with stray spaces and
+punctuation; empty columns between used ones; a decision with no name or date on it; no view across tabs; an approval-chain
+row of tick boxes nobody ticks; "PENDING APPROVAL" printed for copy that does not exist yet; and the artwork pasted in by
+hand, or absent. The p82 sheet copied that layout and its labels, so it inherited most of these.
+
+### 73.2 The sheet now
+
+Three kinds of tab, laid out by the script on a blank sheet (`ensure`), one font, frozen panes, hidden gridlines:
+
+- **Overview**: one row for every piece shared with the client, across projects. Columns: Project (links to its tab),
+  Artwork (a thumbnail), Creative, Platform, Version, Client decision, Waiting on, Last client reply, By, Latest client
+  comment, Shared on, Open (opens the piece in the Studio), then the team's four (Status, Go-live date, Owner, Notes), then
+  the Studio reference. Counts across the top: pieces shared, awaiting client, changes to make, approved, live, and when the
+  Studio last wrote. A filter on the header row. **Waiting on** says who has the next move: `Client`, `Curious Minds` or
+  `No one`, by the decision on the current version.
+- **A tab a project**, a copy of that sheet's own **Project template** tab: labels down column A, one column a piece. Sections
+  and rows are the worker's `ST_SHEET_LAYOUT`, sent with every write: The piece (Creative, Platform, Shared with the client,
+  Status*, Go-live date*), The artwork (Artwork, Artwork version, Client decision on the artwork, Client comments on the
+  artwork), Copy (Copy first shown, Client decision on the copy, Changes the client asked for, Updated copy, Client decision
+  on the updated copy), Links (Open the artwork, Open in the Creative Studio, Live post link*), Client sign-off (Client lead*,
+  Final sign-off*), For the Studio (Studio reference). Rows marked * are the team's (`team: 1`): never sent, never written.
+  The team may rename or add sign-off rows in Project template; new projects follow it (MCA's has its own four rows, from the content calendar's approval chain).
+- **Guide**: how to read it.
+
+A decision reads `Approved (<name as given>, 12 Dec)`, `Changes requested (<name as given>, 12 Dec)` or `Awaiting client`, coloured green, red
+and amber. A row is found by its label in column A, a piece's column by the Studio reference row, a project's tab by stored
+metadata (a renamed tab is still found). No section may be named as a row is: the heading is "The artwork", the row "Artwork"
+(caught on 15 December before any write: both were "Artwork" and the picture would have gone into the heading row).
+The first real piece removes the example tab and rows (`Example - ...`, references `example-...`).
+
+### 73.3 The artwork in the sheet
+
+- The Artwork cell is `=IMAGE("<address>")`, and "Open the artwork" is the same address as a link; the Overview shows it small.
+- The address is the worker's own: `GET /sheet/art?a=<piece>&v=<version>&s=<signature>` (`stArtUrl`, `stArtServe`). It needs
+  no AXIOM key and no review token, because Google fetches it: the signature (HMAC-SHA256 over piece and version, keyed with
+  the sheet connection's key) is the permission. It serves only the export `stReviewable` would show the client, only for the
+  version it was signed for (a later version answers 404 through the old address; the next write puts the new one in the
+  sheet), and only for a piece that has been in a share. Route policy `token`. The worker learns its own origin from the
+  request (`ST_SELF`; `AXIOM_SELF` overrides).
+- A copy-only piece says `Copy only: no artwork` and has no artwork link. A piece whose export is not ready says so.
+- Not established: whether `IMAGE()` has a size limit that a 1080 x 1350 export meets. Web search found none documented.
+
+### 73.4 Connecting: once for the agency, then a link per client
+
+- **One script for every client** (`tools/studio-sheet.gs`, v2), deployed once as a web app by the Google account that can
+  edit the clients' sheets (Execute as: Me; Anyone). Its three steps are in its header. It opens a spreadsheet by id
+  (`SpreadsheetApp.openById`), so nothing is installed in a client's sheet.
+- **Pairing.** Staff paste the script's `/exec` address once under Connections, "Sheet connection" (`POST
+  /studio/connections {ns, hub}`). The worker makes a 48-character key and posts `{v:2, claim}`; an unpaired script keeps it
+  (script property `STUDIO_KEY`) and from then on refuses any write without it (`wrong key`), and any other claim (`already
+  paired`). To pair again: delete the script property, save the connection again. KV `studio_sheets._hub = {url, key}`.
+- **A client** is its sheet's ordinary address (`{ns, sheet: "https://docs.google.com/spreadsheets/d/<id>/..."}`). Before it
+  is kept the script opens the sheet and lays it out (`{setup: true}`), so a sheet the script's account cannot edit is said
+  at once (`sheet_not_reachable`, 502, "share the sheet ... as someone who can edit"). KV `studio_sheets[<ns>] = <id>`,
+  `_titles[<ns>]` its name. `/studio/connections` answers `{slack, sheet, hub, sheetUrl, sheetTitle}`: never the script's
+  address or the key. Errors: `bad_hub_address`, `hub_not_paired`, `bad_sheet_address`, `sheet_hub_missing`.
+- A value kept by p82 (a per-sheet script address) no longer reads as connected. None was connected on live.
+- `STUDIO_SHEET_KEY` is no longer read.
+
+### 73.5 Safety of what is written
+
+Everything the Studio or a client supplies is written as rich text (`setRichTextValue`), never `setValue`: a client comment
+that begins with `=` stays words. p82's script used `setValue`, so such a comment could have become a formula in the team's
+sheet (no sheet was connected on live). Only an `https://` address with no quote or space becomes a picture or a link.
+
+### 73.6 The page
+
+The client's page (`docs/review.html`) no longer suggests a real person's first name in its name box: the placeholder is "Your name".
+
+Connections: **Google Sheet** takes the sheet's address (a text field; disabled until the sheet connection is set), names
+the connected sheet, and offers **Open the sheet** before anything is written; **Sheet connection** is asked once, then shown
+as "on, every client" with Replace. The server's own explanation is shown when a save or a test fails.
+
+### 73.7 MCA's sheet
+
+"MCA - Creative Studio review" (the owner's Drive) was laid out by hand through the Sheets connector to this design on 15
+December 2026, with four example pieces from the Golden Opportunity calendar, MCA's sign-off rows in its Project
+template (from the content calendar's approval chain; the owner had one name taken off the same day), locale en-AU and Sydney time. It is not connected: that waits on the owner's one-time script step. "Hands Off Our
+Fuel - Creative Studio review" is blank; the script lays it out when it is connected.
+
+### 73.8 Not verified here, and the owner's steps
+
+- Google is mocked in every harness. `tools/studio-sheet.gs` has run only against the stand-in spreadsheet of
+  `tests/studio-sheet-script-test.mjs`: never in Google, so `IMAGE()` showing the worker's artwork, `copyTo` keeping the
+  template's formatting and validation, and the script's own layout of a blank sheet are all unseen.
+- A Google Workspace that does not allow a web app open to "Anyone" would refuse the worker; the route then needs a service
+  account instead.
+- The owner's steps, once: deploy the worker (p84) and push the page (r58); make the script and deploy it (header of
+  `tools/studio-sheet.gs`); paste its address under Sheet connection. Then per client: paste the sheet's address, press Send
+  a test, press Update the sheet now.
+
+Harness: `tests/studio-sheet-script-test.mjs` (7), `tests/studio-clientnotify-worker.mjs` (9),
+`tests/studio-s2-worker.mjs` (the artwork address, in its client-review case), `tests/studio-share-browser.mjs` (7; SB5).

@@ -69,7 +69,7 @@ const RN = (await req('POST', '/studio/reference', { project: PN, name: 'Nationa
 setAnalysis(RN, { summary: 'A brand sheet: palette and type, no mark placed.', logo: 'none', mark: { present: false, kind: 'none', corner: 'none' }, text: [], takeaways: [], at: 1 });   // references are analysed at upload; the mock answered the HOOF tile for every one
 await req('GET', '/brand/workspace?ns=mca', null, 'read-key');   // creates the engine and brand tables
 env.MIND_DB.db.prepare("INSERT INTO engine_fixes(id,ns,task,scope,wrong,rightt,why,rule,exemplar,source,who,created,active,hits) VALUES('f-off','mca','tiles','client','','','','Never crop the wordmark','','studio:x:campaign:hoof','Dee',1,0,0)").run();
-env.MIND_DB.db.prepare("INSERT INTO engine_fixes(id,ns,task,scope,wrong,rightt,why,rule,exemplar,source,who,created,active,hits) VALUES('f-on','mca','copy','client','','','','Say fuel tax credit, never rebate','','content:y','Tania',2,1,0)").run();
+env.MIND_DB.db.prepare("INSERT INTO engine_fixes(id,ns,task,scope,wrong,rightt,why,rule,exemplar,source,who,created,active,hits) VALUES('f-on','mca','copy','client','','','','Say fuel tax credit, never rebate','','content:y','Morgan',2,1,0)").run();
 env.MIND_DB.db.prepare("INSERT INTO engine_art(id,ns,title,key,mime,description,meta,docId,who,created) VALUES('art1','mca','Old tile','art/mca/art1','image/png','[not yet described] Old tile (hoof). Describer: quota','{\"campaign\":\"hoof\"}','','Dee',1)").run();
 env.MIND_DB.db.prepare("INSERT INTO engine_art(id,ns,title,key,mime,description,meta,docId,who,created) VALUES('art2','mca','Described tile','art/mca/art2','image/png','A teal tile with a red MYTH band.','{\"campaign\":\"hoof\"}','','Dee',2)").run();
 

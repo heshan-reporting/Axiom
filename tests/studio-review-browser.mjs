@@ -80,16 +80,16 @@ await t('a comment needs the reviewer\'s name, can be pinned to a point on the t
   await client.fill(card + ' textarea', 'Make the headline bigger');
   await client.click(card + ' button:has-text("Add comment")');
   await client.waitForFunction(() => /Add your name above/.test(document.querySelector('section.card [role=status]').textContent));
-  await client.fill('#name', 'Tania');
+  await client.fill('#name', 'Morgan');
   const box = await (await client.$(card + ' .stage')).boundingBox(); await client.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.2);
   await client.waitForSelector(card + ' .pin.pending');
   await client.fill(card + ' textarea', 'Make the headline bigger');
   await client.click(card + ' button:has-text("Add comment")');
   await client.waitForSelector(card + ' ol.comments li');
-  ok(/Make the headline bigger/.test(await client.textContent(card + ' ol.comments')) && /Tania/.test(await client.textContent(card + ' ol.comments')));
+  ok(/Make the headline bigger/.test(await client.textContent(card + ' ol.comments')) && /Morgan/.test(await client.textContent(card + ' ol.comments')));
   await client.waitForSelector(card + ' .pin:not(.pending)');
   const rows = (await api('GET', '/studio/review?project=' + P)).review; const c = rows.find(r => r.kind === 'comment');
-  ok(c && Math.abs(c.pin.x - 30) < 2 && Math.abs(c.pin.y - 20) < 2 && c.author === 'Tania', JSON.stringify(c));
+  ok(c && Math.abs(c.pin.x - 30) < 2 && Math.abs(c.pin.y - 20) < 2 && c.author === 'Morgan', JSON.stringify(c));
 });
 
 await t('the client approves that exact version (the agency approved it first); a request for changes needs words', async () => {
@@ -98,8 +98,8 @@ await t('the client approves that exact version (the agency approved it first); 
   await client.waitForFunction(() => /Say what should change/.test(document.querySelector('section.card [role=status]').textContent));
   ok(!(await client.$eval(card + ' button:has-text("Approve version 1")', b => b.disabled)), 'approval is open: the agency approved');
   await client.click(card + ' button:has-text("Approve version 1")');
-  await client.waitForFunction(() => /approved by Tania/.test(document.querySelector('section.card').textContent));
-  const rows = (await api('GET', '/studio/review?project=' + P)).review; ok(rows.some(r => r.kind === 'approve' && r.author === 'Tania'));
+  await client.waitForFunction(() => /approved by Morgan/.test(document.querySelector('section.card').textContent));
+  const rows = (await api('GET', '/studio/review?project=' + P)).review; ok(rows.some(r => r.kind === 'approve' && r.author === 'Morgan'));
   if (process.env.SHOT) await client.screenshot({ path: new URL('./shot-review-client.png', import.meta.url).pathname });
 });
 
@@ -121,7 +121,7 @@ await t('in the Studio the agency sees the link and the pinned comment, makes th
   await studio.click('#studio-root .st-step:has(.st-step-l:text-matches("^Review"))');
   await studio.waitForSelector('#studio-root .st-review');
   const tx = (await studio.textContent('#studio-root .st-review')).replace(/\s+/g, ' ');
-  ok(/HOOF round 1/.test(tx) && /active/.test(tx) && /Make the headline bigger/.test(tx) && /Tania \(name as given\)/.test(tx) && /client approval/.test(tx) && /of an earlier version/.test(tx), tx.slice(0, 700));
+  ok(/HOOF round 1/.test(tx) && /active/.test(tx) && /Make the headline bigger/.test(tx) && /Morgan \(name as given\)/.test(tx) && /client approval/.test(tx) && /of an earlier version/.test(tx), tx.slice(0, 700));
   ok(await studio.$('#studio-root .st-review-thumb .st-pin'), 'the pin is drawn on the tile');
   await studio.fill('#studio-root .st-review-list input[aria-label="Resolution note"]', 'Headline enlarged');
   await studio.click('#studio-root .st-review-list button:has-text("Addressed in v2")');
@@ -129,7 +129,7 @@ await t('in the Studio the agency sees the link and the pinned comment, makes th
   if (process.env.SHOT) await studio.screenshot({ path: new URL('./shot-studio-review.png', import.meta.url).pathname });
   await client.reload(); await client.waitForSelector('section.card');
   const c1 = await client.textContent('section.card:nth-of-type(1)');
-  ok(/version 2/.test(c1) && /addressed in version 2/.test(c1) && /Agency: Headline enlarged/.test(c1) && !/approved by Tania/.test(c1), 'the client sees the new version, the comment addressed, and no approval carried over: ' + c1.replace(/\s+/g, ' ').slice(0, 300));
+  ok(/version 2/.test(c1) && /addressed in version 2/.test(c1) && /Agency: Headline enlarged/.test(c1) && !/approved by Morgan/.test(c1), 'the client sees the new version, the comment addressed, and no approval carried over: ' + c1.replace(/\s+/g, ' ').slice(0, 300));
 });
 
 await t('withdrawing the link in the Studio closes the client page; a made-up link opens nothing', async () => {

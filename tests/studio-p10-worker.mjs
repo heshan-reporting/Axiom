@@ -100,7 +100,7 @@ await t('every item carries its authority, scope and source: kit voice and rules
   const PN = (await req('POST', '/studio/project', { ns: 'mca', campaign: 'national', title: 'National refs' })).d.id;
   await req('POST', '/studio/reference', { project: PN, name: 'National brand sheet', purpose: 'brand', imageB64: png(7), mime: 'image/png', campaign: 'national' });
   env.MIND_DB.db.prepare("INSERT INTO engine_fixes(id,ns,task,scope,wrong,rightt,why,rule,exemplar,source,who,created,active,hits) VALUES('f1','mca','tiles','client','','','','Keep the MCA logo small in the bottom right corner','','studio:x:campaign:hoof','Dee',1,1,0)").run();
-  env.MIND_DB.db.prepare("INSERT INTO engine_fixes(id,ns,task,scope,wrong,rightt,why,rule,exemplar,source,who,created,active,hits) VALUES('f2','mca','copy','client','','','','Say fuel tax credit, never rebate','','content:y','Tania',2,1,0)").run();
+  env.MIND_DB.db.prepare("INSERT INTO engine_fixes(id,ns,task,scope,wrong,rightt,why,rule,exemplar,source,who,created,active,hits) VALUES('f2','mca','copy','client','','','','Say fuel tax credit, never rebate','','content:y','Morgan',2,1,0)").run();
   const h = await ws('mca', 'hoof');
   const voice = h.voice.items.find(i => i.kind === 'voice' && i.id === 'kit:voice'); eq([voice.authority, voice.authorityWord, voice.source.type], ['rule', 'approved rule', 'kit']);
   const facts = h.words.items.filter(i => i.kind === 'claim'); eq(facts.map(f => [f.authority, f.status]), [['rule', 'active'], ['inference', 'proposed']]); eq(h.words.excludedFacts, 1, 'the national fact is left out of the HOOF view');

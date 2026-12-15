@@ -14359,7 +14359,7 @@ async function briefCron(env) {
 // ==============================================================================
 // S20: a locked layer may change only these without an explicit unlock: its name in the layers list (what the artwork shows is not touched)
 const ST_LOCK_FREE = ['name', 'renamed', 'locked'];
-const AXIOM_BUILD = '2026-12-14.studio-p83';
+const AXIOM_BUILD = '2026-12-15.studio-p84';
 // the source revision this module was uploaded from: tools/deploy-worker.sh writes the git revision here in the copy it uploads
 // (the file in the repository always says 'dev'). Reported on the key-gated status routes only.
 const AXIOM_REV = 'dev';
@@ -18594,17 +18594,29 @@ async function stReviewResolve(env, p, body, who) {
 }
 // -- Client review tells the team (build studio-p82) ------------------------------------------------------
 // What a client does on a review link - a comment, a change request, an approval - is posted to the agency's Slack and
-// written into a Google Sheet laid out as the agency's content calendar (one column a piece; a row for the copy first shown,
-// the client's decision on it, the changes asked for, the updated copy and its decision, the imagery and its decision).
-// Both are off until connected, per client, by a member of staff: a Slack incoming webhook (KV slack_webhooks, key
-// "studio:<ns>", or "studio" for every client) and the web-app address of the sheet's Apps Script (KV studio_sheets, by
-// client; tools/studio-sheet.gs is that script). An address is a secret: it is checked to be Slack's or Apps Script's own
-// host before it is kept, and no answer ever gives it back. Neither can fail a client's reply: both run after the answer.
+// written into the client's review sheet in Google Sheets: an Overview (one row a piece, across projects) and a tab a
+// project (one column a piece: the artwork itself, the copy first shown, the client's decision, the changes asked for, the
+// updated copy and its decision). Both are off until connected by a member of staff. Slack: an incoming webhook per client
+// (KV slack_webhooks, key "studio:<ns>", or "studio" for every client). Sheets (p84): ONE Apps Script for the whole agency
+// (tools/studio-sheet.gs), paired once - the Studio makes a key and the script keeps it - after which a client is connected
+// by its sheet's ordinary address (KV studio_sheets: "_hub" {url, key}, then the spreadsheet id by client). The webhook, the
+// script's address and the key are secrets: checked to be Slack's or Apps Script's own host before they are kept, and no
+// answer ever gives them back. Neither Slack nor the sheet can fail a client's reply: both run after the answer.
 const ST_SITE = 'https://heshan-reporting.github.io/Axiom/';
-const ST_SHEET_ROWS = ['Creative', 'Status', 'Platform', 'Post Copy - Suggestion', 'Link:', 'Copy approved/Not approved - Client:', 'Suggested changes if not approved - Client:', 'Updated Copy - Curious Minds:', 'Content Link',
-  'Updated copy approved/Not approved - Client:', 'Imagery - Curious Minds', 'Imagery approved/Not approved - Client:', 'Comments or Suggested changes if not approved - Client:', 'Studio reference'];
+let ST_SELF = '';   // this worker's own origin, noted from the request: the sheet shows the artwork from it
+/** The rows of a project's tab, in their sections. `team` rows are the team's to fill and are never sent; `k` is how the script dresses and writes the row.
+ *  The script finds a row by its label in column A, so no section may be named as a row is ("The artwork" over "Artwork"). */
+const ST_SHEET_LAYOUT = [
+  { t: 'The piece', rows: [{ l: 'Creative' }, { l: 'Platform' }, { l: 'Shared with the client' }, { l: 'Status', team: 1, k: 'status' }, { l: 'Go-live date', team: 1, k: 'date' }] },
+  { t: 'The artwork', rows: [{ l: 'Artwork', k: 'image' }, { l: 'Artwork version' }, { l: 'Client decision on the artwork', k: 'decision' }, { l: 'Client comments on the artwork', k: 'long' }] },
+  { t: 'Copy', rows: [{ l: 'Copy first shown', k: 'long' }, { l: 'Client decision on the copy', k: 'decision' }, { l: 'Changes the client asked for', k: 'long' }, { l: 'Updated copy', k: 'long' }, { l: 'Client decision on the updated copy', k: 'decision' }] },
+  { t: 'Links', rows: [{ l: 'Open the artwork', k: 'link' }, { l: 'Open in the Creative Studio', k: 'link' }, { l: 'Live post link', team: 1 }] },
+  { t: 'Client sign-off', rows: [{ l: 'Client lead', team: 1, k: 'check' }, { l: 'Final sign-off', team: 1, k: 'check' }] },
+  { t: 'For the Studio', rows: [{ l: 'Studio reference', k: 'ref' }] }];
 const ST_SLACK_RX = /^https:\/\/hooks\.slack\.com\/(?:services|triggers)\/[A-Za-z0-9/_-]{8,200}$/;
-const ST_SHEET_RX = /^https:\/\/script\.google\.com\/(?:a\/macros\/[a-z0-9.-]{3,80}|macros)\/s\/[A-Za-z0-9_-]{8,200}\/exec$/;
+const ST_HUB_RX = /^https:\/\/script\.google\.com\/(?:a\/macros\/[a-z0-9.-]{3,80}|macros)\/s\/[A-Za-z0-9_-]{8,200}\/exec$/;
+const ST_SHEET_URL_RX = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]{20,100})(?:[/?#].*)?$/;
+const ST_SHEET_ID_RX = /^[A-Za-z0-9_-]{20,100}$/;
 const stSlackEsc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 function stStudioLink(env, p, assetId) { return String((env && env.AXIOM_SITE) || ST_SITE).replace(/#.*$/, '') + '#v=studio&sn=' + encodeURIComponent(p.ns) + '&sp=' + encodeURIComponent(p.id) + (assetId ? '&sa=' + encodeURIComponent(assetId) : ''); }
 async function stHooks(env) {
@@ -18613,16 +18625,74 @@ async function stHooks(env) {
 }
 /** The Slack address client replies go to: this client's own, else the Studio's one for every client. Never the Den's alert channels. */
 function stSlackHook(env, hooks, ns) { const u = hooks['studio:' + axNsBase(ns)] || hooks.studio || (env && env.STUDIO_SLACK_WEBHOOK) || ''; return ST_SLACK_RX.test(u) ? u : ''; }
-function stSheetHook(hooks, ns) { const u = hooks[axNsBase(ns)] || ''; return ST_SHEET_RX.test(u) ? u : ''; }
-async function stConnections(env, ns) { const h = await stHooks(env); return { slack: !!stSlackHook(env, h.slack, ns), sheet: !!stSheetHook(h.sheet, ns) }; }
+/** The one shared script and the key it was paired with; then a client's own sheet through it. */
+function stSheetHub(hooks) { const h = hooks && hooks._hub; return h && ST_HUB_RX.test(String(h.url || '')) && String(h.key || '').length >= 40 ? { url: String(h.url), key: String(h.key) } : null; }
+function stSheetHook(hooks, ns) { const hub = stSheetHub(hooks); const id = hooks[axNsBase(ns)]; return hub && typeof id === 'string' && ST_SHEET_ID_RX.test(id) ? { url: hub.url, key: hub.key, id } : null; }
+async function stConnections(env, ns) {
+  const h = await stHooks(env); const b = axNsBase(ns); const on = stSheetHook(h.sheet, ns);
+  return { slack: !!stSlackHook(env, h.slack, ns), sheet: !!on, hub: !!stSheetHub(h.sheet), sheetUrl: on ? 'https://docs.google.com/spreadsheets/d/' + on.id + '/edit' : '', sheetTitle: on ? String((h.sheet._titles || {})[b] || '') : '' };
+}
+/** Ask the shared script something. Answers {status, d} where d is its JSON answer, or null when it gave none. */
+async function stHubCall(url, body, ms) {
+  try { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'follow', signal: abortAfter(ms || 25000) });
+    const t = await r.text(); let d = null; try { d = JSON.parse(t); } catch (e) {} return { status: r.status, d: r.ok && d && typeof d === 'object' ? d : null };
+  } catch (e) { return { status: 0, d: null, why: stStr((e && e.message) || e, 160) }; }
+}
+/** Why the script did not do what was asked, in words a member of staff can act on. */
+function stSheetWhy(res) {
+  const err = res && res.d && res.d.error ? String(res.d.error) : '';
+  if (err === 'cannot open the sheet') return 'The sheet connection cannot open this sheet. Share the sheet with the Google account that runs the connection, as someone who can edit, then try again.';
+  if (err === 'wrong key' || err === 'not paired') return 'The sheet connection no longer accepts the Studio\'s key. Pair it again: in the script, Project Settings > Script properties > delete STUDIO_KEY, then save the Sheet connection in Connections once more.';
+  if (err) return 'The sheet connection refused the write: ' + stStr(err, 200);
+  if (res && !res.status) return 'The sheet connection could not be reached: ' + (res.why || 'no answer');
+  return 'The sheet connection did not answer as expected (HTTP ' + ((res && res.status) || '?') + '). Check the script is deployed as a web app that Anyone can reach, and that the address kept here is the one ending /exec.';
+}
+const stRandKey = () => Array.from(crypto.getRandomValues(new Uint8Array(24))).map(x => x.toString(16).padStart(2, '0')).join('');
 async function stConnectionsSet(env, ns, body) {
   if (!env.AXIOM_KV) return { error: 'kv_unbound', status: 501 };
   const b = axNsBase(ns); const h = await stHooks(env); const has = k => Object.prototype.hasOwnProperty.call(body, k);
   if (has('slack')) { const u = String(body.slack || '').trim(); if (u && !ST_SLACK_RX.test(u)) return { error: 'bad_slack_address', status: 400, detail: 'Paste a Slack incoming webhook: it starts https://hooks.slack.com/services/.' };
     if (u) h.slack['studio:' + b] = u; else delete h.slack['studio:' + b]; await env.AXIOM_KV.put('slack_webhooks', JSON.stringify(h.slack)); }
-  if (has('sheet')) { const u = String(body.sheet || '').trim(); if (u && !ST_SHEET_RX.test(u)) return { error: 'bad_sheet_address', status: 400, detail: 'Paste the web-app address of the sheet\'s Apps Script: it starts https://script.google.com/macros/s/ and ends /exec. The sheet\'s own address is not it.' };
-    if (u) h.sheet[b] = u; else delete h.sheet[b]; await env.AXIOM_KV.put('studio_sheets', JSON.stringify(h.sheet)); }
+  // the shared script, once for every client: the Studio makes the key and the script keeps it (an unpaired script takes the first claim)
+  if (has('hub')) { const u = String(body.hub || '').trim();
+    if (!u) delete h.sheet._hub;
+    else {
+      if (!ST_HUB_RX.test(u)) return { error: 'bad_hub_address', status: 400, detail: 'Paste the web-app address of the Studio\'s sheet script: it starts https://script.google.com/macros/s/ and ends /exec. A sheet\'s own address goes under Google Sheet.' };
+      const was = stSheetHub(h.sheet); const key = was && was.url === u ? was.key : stRandKey(); const res = await stHubCall(u, { v: 2, claim: key }, 20000);
+      if (!(res.d && res.d.ok)) return { error: 'hub_not_paired', status: res.d ? 409 : 502, detail: res.d && res.d.error === 'already paired' ? 'This script is already paired with a key the Studio does not hold. In the script: Project Settings > Script properties > delete STUDIO_KEY, then save here again.' : stSheetWhy(res) };
+      h.sheet._hub = { url: u, key };
+    }
+    await env.AXIOM_KV.put('studio_sheets', JSON.stringify(h.sheet)); }
+  // a client's sheet: its ordinary address. The script opens it and lays it out before it is kept, so a sheet it cannot edit is said now
+  if (has('sheet')) { const u = String(body.sheet || '').trim();
+    if (!u) { delete h.sheet[b]; if (h.sheet._titles) delete h.sheet._titles[b]; }
+    else {
+      const m = ST_SHEET_URL_RX.exec(u); if (!m) return { error: 'bad_sheet_address', status: 400, detail: 'Paste the sheet\'s own address from the browser: it starts https://docs.google.com/spreadsheets/d/ .' };
+      const hub = stSheetHub(h.sheet); if (!hub) return { error: 'sheet_hub_missing', status: 409, detail: 'The sheet connection is not set up yet. It is set once for every client: the steps are at the top of tools/studio-sheet.gs.' };
+      const kit = (await brandKit(env, ns)) || {}; const res = await stHubCall(hub.url, { v: 2, key: hub.key, sheet: m[1], setup: true, client: kit.name || b, layout: ST_SHEET_LAYOUT }, 25000);
+      if (!(res.d && res.d.ok)) return { error: 'sheet_not_reachable', status: 502, detail: stSheetWhy(res) };
+      h.sheet[b] = m[1]; h.sheet._titles = Object.assign({}, h.sheet._titles, { [b]: stStr(res.d.title || '', 120) });
+    }
+    await env.AXIOM_KV.put('studio_sheets', JSON.stringify(h.sheet)); }
   return Object.assign({ ok: true, ns: b }, await stConnections(env, ns));
+}
+/** The sheet shows a piece's artwork from this worker: an address for one version of one shared piece, signed with the script's key. */
+async function stArtSig(key, asset, version) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode('art:' + asset + ':' + version))).slice(0, 16)).map(x => x.toString(16).padStart(2, '0')).join('');
+}
+async function stArtUrl(env, key, asset, version) { const base = String((env && env.AXIOM_SELF) || ST_SELF || '').replace(/\/+$/, ''); return /^https:\/\//.test(base) ? base + '/sheet/art?a=' + encodeURIComponent(asset) + '&v=' + encodeURIComponent(version) + '&s=' + await stArtSig(key, asset, version) : ''; }
+/** GET /sheet/art: the export of a shared piece's current version, for the sheet's picture cell. No key: the signature is the permission. */
+async function stArtServe(env, q) {
+  const no = () => jsonResp({ error: 'not_found' }, 404);
+  const id = stClean(q.get('a'), 24), ver = stClean(q.get('v'), 24), sig = String(q.get('s') || '');
+  const hub = stSheetHub((await stHooks(env)).sheet); if (!hub || !id || !ver || !/^[0-9a-f]{32}$/.test(sig)) return no();
+  const want = await stArtSig(hub.key, id, ver); let diff = 0; for (let i = 0; i < 32; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i); if (diff) return no();
+  await ensureReview(env); const pair = await stAsset(env, id); if (!pair) return no();
+  const shared = ((await env.MIND_DB.prepare('SELECT assets FROM studio_shares WHERE project=?').bind(pair.project.id).all()).results || []).some(s => pjs(s.assets, []).indexOf(id) >= 0); if (!shared) return no();
+  const rv = await stReviewable(env, pair.project, pair.asset); if (!rv.ok || !rv.key || rv.v.id !== ver) return jsonResp({ error: 'not_available' }, 404);
+  const obj = env.MIND_DOCS ? await env.MIND_DOCS.get(rv.key) : null; if (!obj) return jsonResp({ error: 'not_available' }, 404);
+  return new Response(await obj.arrayBuffer(), { headers: Object.assign({}, CORS_ONLY, { 'Content-Type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/png', 'Cache-Control': 'private, max-age=300' }) });
 }
 async function stSlackSend(url, text) { try { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }), signal: abortAfter(10000) }); return r.ok; } catch (e) { return false; } }
 const stTellsTests = env => String((env && env.STUDIO_NOTIFY_TESTS) || '1') !== '0';
@@ -18642,55 +18712,65 @@ async function stReviewTell(env, p, share, row) {
   if (!sent) await stEvent(env, p.id, 'notify_failed', { text: 'Slack was not told about this client reply on ' + a.title + ': the webhook did not accept the message. The reply itself is kept here.', review: row.id, asset: a.id }, 'studio');
   return sent ? 'sent' : 'failed';
 }
-/** The calendar's columns for this project: every piece ever shared, in the project's order. Built fresh each time. */
-async function stSheetPayload(env, p) {
+/** The sheet's columns for this project: every piece ever shared, in the project's order. Built fresh each time. */
+async function stSheetPayload(env, p, hook) {
   await ensureReview(env);
   const kit = (await brandKit(env, p.ns)) || {}; const test = stIsTest(env, p); const camp = (kit.campaigns || []).find(c => c.id === p.campaign);
   const ids = new Set(); ((await env.MIND_DB.prepare('SELECT assets FROM studio_shares WHERE project=?').bind(p.id).all()).results || []).forEach(s => pjs(s.assets, []).forEach(id => ids.add(id)));
   const assets = ((await env.MIND_DB.prepare('SELECT * FROM studio_assets WHERE project=? ORDER BY created').bind(p.id).all()).results || []).map(stAssetRow).filter(a => ids.has(a.id));
   const day = ts => { try { return new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', day: 'numeric', month: 'short' }).format(new Date(ts)); } catch (e) { return ''; } };
+  const dayY = ts => { try { return new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ts)); } catch (e) { return ''; } };
   const words = c => { c = c || {}; return [c.caption, c.headline ? 'Headline: ' + c.headline : '', c.support ? 'Supporting line: ' + c.support : '', c.cta ? 'Call to action: ' + c.cta : ''].filter(Boolean).join('\n\n'); };
   const pieces = [];
   for (const a of assets) {
     const vs = ((await env.MIND_DB.prepare('SELECT * FROM studio_versions WHERE asset=? ORDER BY created, rowid').bind(a.id).all()).results || []).map(stVersionRow); if (!vs.length) continue;
     const n = id => vs.findIndex(x => x.id === id) + 1; const cur = vs.find(x => x.id === a.current) || vs[vs.length - 1];
     const rows = ((await env.MIND_DB.prepare('SELECT * FROM studio_review WHERE asset=? ORDER BY created').bind(a.id).all()).results || []).map(stReviewRow);
-    const fr = await env.MIND_DB.prepare('SELECT version FROM studio_sheet_first WHERE asset=?').bind(a.id).first();
+    const fr = await env.MIND_DB.prepare('SELECT version, at FROM studio_sheet_first WHERE asset=?').bind(a.id).first();
     // the version the client was first shown: recorded when the piece was first shared; for a link older than this build, the first one they answered
     const first = (fr && vs.find(x => x.id === fr.version)) || vs.find(x => rows.some(r => r.version === x.id)) || cur;
-    const dec = v => { const d = rows.filter(r => r.version === v.id && (r.kind === 'approve' || r.kind === 'changes')).pop(); return d ? (d.kind === 'approve' ? 'APPROVED' : 'NOT APPROVED') : 'PENDING APPROVAL'; };
+    // a decision is on a version: said plainly, with who and when, so the sheet never shows a bare "approved" nobody can trace
+    const last = v => rows.filter(r => r.version === v.id && (r.kind === 'approve' || r.kind === 'changes')).pop();
+    const bare = v => { const d = last(v); return d ? (d.kind === 'approve' ? 'Approved' : 'Changes requested') : 'Awaiting client'; };
+    const dec = v => { const d = last(v); return d ? bare(v) + ' (' + (d.author || 'Client reviewer') + ', ' + day(d.created) + ')' : bare(v); };
     const said = list => list.filter(r => r.kind !== 'approve' || r.text).map(r => (r.author || 'Client reviewer') + ', ' + day(r.created) + ' (v' + n(r.version) + (r.kind === 'changes' ? ', change requested' : r.kind === 'approve' ? ', approved' : '') + '): ' + r.text
       + (r.kind !== 'approve' && r.status === 'resolved' ? ' [' + (r.resolvedVersion ? 'addressed in v' + n(r.resolvedVersion) : 'answered') + (r.resolvedNote && r.resolvedNote !== 'addressed' ? ': ' + r.resolvedNote : '') + ']' : '')).join('\n');
     const moved = cur.id !== first.id; const copyOnly = cur.mode === 'copy'; const st = cur.layout && cur.layout.stage;
+    // the artwork itself: the export the client is shown, by an address signed for this version of this piece
+    let art = ''; if (!copyOnly) { try { const rv = await stReviewable(env, p, a); if (rv.ok && rv.key && rv.v.id === cur.id) art = await stArtUrl(env, hook.key, a.id, cur.id); } catch (e) {} }
+    const platform = [(ST_CHANNELS[a.channel] || {}).label || a.channel || '', a.format].filter(Boolean).join(' '); const link = stStudioLink(env, p, a.id);
+    const shared = fr && fr.at ? dayY(fr.at) : ''; const reply = rows[rows.length - 1]; const spoke = rows.filter(r => r.text).pop(); const now = bare(cur);
     pieces.push({ id: a.id, cells: {
-      'Creative': a.title, 'Platform': [(ST_CHANNELS[a.channel] || {}).label || a.channel || '', a.format].filter(Boolean).join(' '),
-      'Post Copy - Suggestion': words(first.copy), 'Copy approved/Not approved - Client:': dec(first), 'Suggested changes if not approved - Client:': said(rows.filter(r => r.version === first.id)),
-      'Updated Copy - Curious Minds:': moved ? (words(cur.copy) === words(first.copy) ? '(the copy is unchanged in version ' + n(cur.id) + ')' : words(cur.copy)) : '', 'Content Link': stStudioLink(env, p, a.id),
-      'Updated copy approved/Not approved - Client:': moved ? dec(cur) : '',
-      'Imagery - Curious Minds': copyOnly ? 'Copy only: no imagery' : 'Version ' + n(cur.id) + (st ? ', ' + st.w + ' x ' + st.h + ' px' : '') + (cur.mode === 'finished' ? ', Full AI' : '') + '. Seen on the review link.',
-      'Imagery approved/Not approved - Client:': copyOnly ? '' : dec(cur),
-      'Comments or Suggested changes if not approved - Client:': said(rows.filter(r => r.version !== first.id)), 'Studio reference': a.id } });
+      'Creative': a.title, 'Platform': platform, 'Shared with the client': shared,
+      'Artwork': copyOnly ? 'Copy only: no artwork' : art || 'The artwork is not ready to show yet: open it in the Creative Studio.',
+      'Artwork version': copyOnly ? '' : 'Version ' + n(cur.id) + (st ? ', ' + st.w + ' x ' + st.h + ' px' : '') + (cur.mode === 'finished' ? ', Full AI' : ''),
+      'Client decision on the artwork': copyOnly ? '' : dec(cur), 'Client comments on the artwork': said(rows.filter(r => r.version !== first.id)),
+      'Copy first shown': words(first.copy), 'Client decision on the copy': dec(first), 'Changes the client asked for': said(rows.filter(r => r.version === first.id)),
+      'Updated copy': moved ? (words(cur.copy) === words(first.copy) ? '(the copy is unchanged in version ' + n(cur.id) + ')' : words(cur.copy)) : '', 'Client decision on the updated copy': moved ? dec(cur) : '',
+      'Open the artwork': art, 'Open in the Creative Studio': link, 'Studio reference': a.id },
+      // the Overview's row: where the piece stands now, and who has the next move
+      o: { image: art, creative: a.title, platform, version: String(n(cur.id)), decision: now, waiting: now === 'Approved' ? 'No one' : now === 'Changes requested' ? 'Curious Minds' : 'Client',
+        replied: reply ? dayY(reply.created) : '', by: reply ? reply.author || 'Client reviewer' : '', comment: spoke ? stStr(spoke.text, 400) : '', shared, link } });
   }
   const tab = ((test ? 'TEST ' : '') + String(p.title || p.id)).replace(/[\[\]*?/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || p.id;
-  return { v: 1, key: String(env.STUDIO_SHEET_KEY || ''), at: Date.now(), project: { id: p.id, title: p.title, ns: p.ns, client: kit.name || p.ns, campaign: camp ? camp.name || camp.id : '', test }, tab,
-    heading: (kit.name || p.ns) + '_' + p.title, labels: ST_SHEET_ROWS, pieces };
+  return { v: 2, key: hook.key, sheet: hook.id, at: Date.now(), client: kit.name || p.ns, project: { id: p.id, title: p.title, ns: p.ns, client: kit.name || p.ns, campaign: camp ? camp.name || camp.id : '', test }, tab,
+    heading: (kit.name || p.ns) + ': ' + p.title, layout: ST_SHEET_LAYOUT, pieces };
 }
 const stSheetView = r => (r ? { at: r.at || 0, ok: !!r.ok, detail: r.detail || '', url: r.url || '' } : null);
 /** Write the project's columns into the client's sheet. Answers {ok, sheet}, or why not; the outcome is kept for the links list. */
 async function stSheetSync(env, p) {
   await ensureReview(env);
-  const url = stSheetHook((await stHooks(env)).sheet, p.ns);
-  if (!url) return { error: 'sheet_not_connected', status: 409, detail: 'No Google Sheet is connected for this client. A member of staff connects one under Client review, Connections.' };
+  const hook = stSheetHook((await stHooks(env)).sheet, p.ns);
+  if (!hook) return { error: 'sheet_not_connected', status: 409, detail: 'No Google Sheet is connected for this client. A member of staff connects one under Client review, Connections.' };
   if (stIsTest(env, p) && !stTellsTests(env)) return { ok: true, skipped: 'test projects are not written to the sheet' };
   const sig = await stSheetSig(env, p); let out;
   try {
-    const body = await stSheetPayload(env, p);
+    const body = await stSheetPayload(env, p, hook);
     if (!body.pieces.length) return { ok: true, skipped: 'nothing has been shared yet' };
-    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'follow', signal: abortAfter(25000) });
-    const t = await r.text(); let d = null; try { d = JSON.parse(t); } catch (e) {}
-    if (r.ok && d && d.ok) out = { ok: true, url: /^https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]+/.test(String(d.url || '')) ? String(d.url).slice(0, 300) : '', detail: body.pieces.length + ' piece' + (body.pieces.length === 1 ? '' : 's') + ' written' };
-    else out = { ok: false, detail: d && d.error ? 'The sheet\'s Apps Script refused the write: ' + stStr(d.error, 200) : 'The sheet\'s Apps Script did not answer as expected (HTTP ' + r.status + '). Check it is deployed as a web app that Anyone can reach, and that the address kept here is the one ending /exec.' };
-  } catch (e) { out = { ok: false, detail: 'The sheet\'s Apps Script could not be reached: ' + stStr((e && e.message) || e, 160) }; }
+    const res = await stHubCall(hook.url, body, 25000); const d = res.d;
+    if (d && d.ok) out = { ok: true, url: /^https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]+/.test(String(d.url || '')) ? String(d.url).slice(0, 300) : '', detail: body.pieces.length + ' piece' + (body.pieces.length === 1 ? '' : 's') + ' written' };
+    else out = { ok: false, detail: stSheetWhy(res) };
+  } catch (e) { out = { ok: false, detail: 'The sheet could not be written: ' + stStr((e && e.message) || e, 160) }; }
   const prev = await env.MIND_DB.prepare('SELECT ok FROM studio_sheet_sync WHERE project=?').bind(p.id).first();
   await env.MIND_DB.prepare('INSERT OR REPLACE INTO studio_sheet_sync(project,at,ok,detail,url,sig) VALUES(?,?,?,?,?,?)').bind(p.id, Date.now(), out.ok ? 1 : 0, out.detail || '', out.url || '', sig).run();
   if (!out.ok && (!prev || prev.ok)) await stEvent(env, p.id, 'notify_failed', { text: 'The client\'s Google Sheet was not updated. ' + out.detail }, 'studio');
@@ -18716,7 +18796,7 @@ async function stConnectionsTest(env, ns) {
   const h = await stHooks(env); const su = stSlackHook(env, h.slack, ns); const gu = stSheetHook(h.sheet, ns); const kit = (await brandKit(env, ns)) || {};
   const out = { ok: true, slack: 'off', sheet: 'off' };
   if (su) out.slack = (await stSlackSend(su, ':link: The Creative Studio is connected for ' + stSlackEsc(kit.name || ns) + ': a client\'s comments, change requests and approvals on a review link will post here.')) ? 'sent' : 'failed';
-  if (gu) { try { const r = await fetch(gu, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v: 1, ping: true, key: String(env.STUDIO_SHEET_KEY || '') }), redirect: 'follow', signal: abortAfter(20000) }); let d = null; try { d = JSON.parse(await r.text()); } catch (e) {} out.sheet = r.ok && d && d.ok ? 'answered' : 'failed'; } catch (e) { out.sheet = 'failed'; } }
+  if (gu) { const res = await stHubCall(gu.url, { v: 2, ping: true, key: gu.key, sheet: gu.id }, 20000); out.sheet = res.d && res.d.ok ? 'answered' : 'failed'; if (out.sheet === 'failed') out.sheetDetail = stSheetWhy(res); }
   return out;
 }
 /** The client's standing decision on an asset's current version (for the agency's views and the delivery manifest). */
@@ -22155,6 +22235,7 @@ const AX_GET_FULL = new Set(['/integrity', '/collect', '/fetchurl', '/sources/pr
 function axRoutePolicy(path, method, sp) {
   const m = method === 'HEAD' ? 'GET' : method;
   if (path.startsWith('/review/')) return 'token';
+  if (path === '/sheet/art' && m === 'GET') return 'token';   // p84: its token is the signature in the address (stArtServe)
   if (path.startsWith('/sifa/')) return 'token';
   if (m !== 'GET') return 'full';
   if (AX_PUBLIC_GET.has(path)) return 'public';
@@ -23062,6 +23143,7 @@ const AXIOM_WORKER = {
     }
 
     const reqUrl  = new URL(req.url);
+    ST_SELF = reqUrl.origin;
     const path    = reqUrl.pathname;
     const q       = reqUrl.searchParams.get('q') || '';
     const sr      = reqUrl.searchParams.get('sr') || 'australia';
@@ -24372,6 +24454,8 @@ const AXIOM_WORKER = {
     //    GET  /review/file?asset=&version= the validated export PNG of a shared asset's current version
     //    POST /review/comment {asset, version, text, pin:{x,y}, author}
     //    POST /review/decision {asset, version, decision approve|changes, text, author}
+    // p84: the artwork a client's review sheet shows. Outside the AXIOM key: the address is signed for one version of one shared piece
+    if (path === '/sheet/art' && req.method === 'GET') { try { if (env.MIND_DB) return await stArtServe(env, reqUrl.searchParams); } catch (e) {} return jsonResp({ error: 'not_found' }, 404); }
     if (path.startsWith('/review/')) {
       if (!env.MIND_DB) return jsonResp({ ok: false, error: 'mind_unbound' }, 501);
       let rb = {}; if (req.method === 'POST') { try { rb = await req.json(); } catch (e) { rb = {}; } }
