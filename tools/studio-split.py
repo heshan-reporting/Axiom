@@ -75,7 +75,11 @@ def main():
         lines('Projects that move (%d):' % len(p.get('projects') or []), ['%s  %s%s' % (x['id'], x['title'], '  [named with --project]' if x.get('named') else '') for x in p.get('projects') or []])
         lines('Projects of %s whose title names it but are NOT on the campaign (add --project <id> to take one):' % (p.get('from') or {}).get('name', a.src), ['%s  %s' % (x['id'], x['title']) for x in p.get('maybe') or []])
         r = p.get('rules') or {}
-        print('\nMark files copied: %d%s' % ((p.get('marks') or {}).get('files', 0), '; the wordmark becomes the client logo' if (p.get('marks') or {}).get('becomesLogo') else '; NO wordmark on file - the new client would have no logo'))
+        mk = p.get('marks') or {}
+        if d.get('already'):   # the client exists: its mark is read from its own kit, not from the campaign the first client no longer holds
+            print('\nMark files: copied only if one is missing; %s' % ('the client keeps its own logo' if mk.get('hasLogo') else 'the client has NO logo on file - add one in its brand kit'))
+        else:
+            print('\nMark files copied: %d%s' % (mk.get('files', 0), '; the wordmark becomes the client logo' if mk.get('becomesLogo') else '; NO wordmark on file - the new client would have no logo'))
         print('Memory that moves: %d facts, %d brand items, %d campaign rules, %d recipes, %d content sets, %d artworks' % (p.get('facts', 0), p.get('items', 0), r.get('moved', 0), p.get('recipes', 0), p.get('sets', 0), p.get('artworks', 0)))
         lines('Taught rules that MOVE to the new client (%d):' % r.get('moved', 0), ['%s [%s] %s  (%s)' % (x['id'], x['task'], x['rule'], x['why']) for x in r.get('moving') or []])
         lines('Client-wide rules CARRIED (both clients hold them) (%d):' % r.get('carried', 0), ['%s [%s] %s' % (x['id'], x['task'], x['rule']) for x in r.get('carrying') or []])

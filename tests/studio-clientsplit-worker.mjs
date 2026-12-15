@@ -134,4 +134,13 @@ await T.t('CS6: running it again moves nothing; a project filed on the old campa
   ok((await listed('hoof')).indexOf('late1') >= 0);
 });
 
+// p83 (14 December 2026): the first dry run on live after the split said "NO wordmark on file - the new client would have no
+// logo", because the plan looked for the wordmark on the first client's kit, which no longer holds the campaign.
+await T.t('CS7: a dry run after the split says the client keeps its mark; running it again never takes the mark away', async () => {
+  const dry = await call('POST', '/brand/split', SPLIT); eq([dry.status, dry.body.written, dry.body.already], [200, false, true], dry.text.slice(0, 200));
+  eq(dry.body.plan.marks.hasLogo, true, 'the plan reads the mark from the new client once it exists: ' + JSON.stringify(dry.body.plan.marks));
+  eq((await bytes('/brand/logo?ns=hoof')).b64, HOOF_MARK.toString('base64'), 'after three confirmed runs the mark is still the wordmark');
+  const c = (await call('GET', '/brand/kit?ns=hoof')).body.kit.campaigns.find(x => x.id === 'hoof'); ok(c && c.hasWordmark, JSON.stringify(c));
+});
+
 const res = T.done(); process.exit(res.fail ? 1 : 0);

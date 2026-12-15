@@ -14359,7 +14359,7 @@ async function briefCron(env) {
 // ==============================================================================
 // S20: a locked layer may change only these without an explicit unlock: its name in the layers list (what the artwork shows is not touched)
 const ST_LOCK_FREE = ['name', 'renamed', 'locked'];
-const AXIOM_BUILD = '2026-12-14.studio-p82';
+const AXIOM_BUILD = '2026-12-14.studio-p83';
 // the source revision this module was uploaded from: tools/deploy-worker.sh writes the git revision here in the copy it uploads
 // (the file in the repository always says 'dev'). Reported on the key-gated status routes only.
 const AXIOM_REV = 'dev';
@@ -20551,7 +20551,7 @@ async function brSplit(env, body, who) {
   notCarried.push('the Den\'s desks, the Newsroom topics and the watched sources: they stay filed as they are');
   const review = [];   // words that will sit in the new client's kit and still name the first client: a person edits them
   if (camp) { ['name', 'notes', 'tone', 'identity', 'signoff', 'sourceLine', 'structure'].forEach(k => { if (names(camp[k])) review.push('the campaign\'s ' + k + ': "' + stStr(camp[k], 140) + '"'); }); facts.forEach(f => { if (names(f.text) || names(f.source)) review.push('a fact: "' + stStr(f.text, 120) + '" (' + stStr(f.source, 60) + ')'); }); }
-  const plan = { client: { ns: to, name }, from: { ns: from, name: firstName, campaign: cid }, projects, maybe, marks: { files: files.length, becomesLogo: !!(camp && (camp.hasWordmark || (camp.wordmarks || []).length)) }, facts: facts.length, items: items.length,
+  const plan = { client: { ns: to, name }, from: { ns: from, name: firstName, campaign: cid }, projects, maybe, marks: { files: files.length, becomesLogo: !!(camp && (camp.hasWordmark || (camp.wordmarks || []).length)), hasLogo: !!(ours && kitT.hasLogo) }, facts: facts.length, items: items.length,
     rules: { moved: fixMove.length, carried: fixCarry.length, moving: fixMove.map(f => ({ id: f.id, task: f.task, rule: stStr(f.rule, 240), why: stCampaignOf(f) === cid ? 'a rule of the campaign' : takeIds.indexOf(f.id) >= 0 ? 'named to take' : 'names ' + name })), carrying: fixCarry.map(f => ({ id: f.id, task: f.task, rule: stStr(f.rule, 240) })), staying: fixStay.map(f => ({ id: f.id, task: f.task, rule: stStr(f.rule, 240) })) }, recipes: recipes.length, sets: sets.length, artworks: art.length, carried: ['the palette and fonts', 'the banned terms (' + (kitF.banned || []).length + ')', 'the platform notes'].concat(voice ? ['the voice'] : [], rules ? ['the standing rules text'] : []), notCarried, review };
   if (!confirm) return { ok: true, written: false, already: ours, plan };
   // (1) the mark files, under the new client; the first client's copies stay (its history can still be restored from them)

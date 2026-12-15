@@ -4678,3 +4678,22 @@ Fuel when it is named in `--carry`. `tools/studio-teach.py` (`--ns --rule --task
 `/brand/split` has run only in the harness: not against live data, where the number of versions, the file listing's paging and
 the database's limits are larger than any test. Run the dry run first and read the plan. Harness:
 `tests/studio-clientsplit-worker.mjs` (6), `tests/studio-imagery-rule-worker.mjs` (4).
+
+### 72.5 The split on live, and a wrong line in its dry run (build `2026-12-14.studio-p83`, 14 December 2026)
+
+The owner ran the split on live on 14 December 2026 after p82 and page r57 were live: 14 projects moved (92 versions had a mark
+address moved, 2 approvals kept, 3 drafts), 6 mark files copied, 2 brand items, 4 campaign rules, 4 client-wide rules carried.
+Five versions carried the first client's logo and lost their design approval, as designed. `tools/studio-identity.py --ns hoof`
+then answered a client logo on file and the wordmark policy; `--ns mca` no longer listed the campaign. That closes the first
+half of 72.4: the split has now run once against live data.
+
+- **Symptom.** A dry run made after the split printed "NO wordmark on file - the new client would have no logo".
+- **Root cause.** The plan's `marks.becomesLogo` is read from the campaign on the first client's kit. After the split that kit
+  no longer holds the campaign, so the answer was false although the new client had its logo. Only the plan's words were
+  wrong: a confirmed second run never rewrites the new kit (`if (!ours)`) and copies a mark file only when it is missing.
+- **Fix.** The plan carries `marks.hasLogo`, read from the new client's own kit once it exists. `tools/studio-split.py` prints,
+  for a client that already exists, "Mark files: copied only if one is missing; the client keeps its own logo" (or that it has
+  no logo on file).
+- **Test.** `tests/studio-clientsplit-worker.mjs` CS7 (7 in all), which failed before the fix: a dry run after the split
+  answers `already` and `marks.hasLogo`, and after three confirmed runs the client's mark is still the wordmark.
+- **No page change**: the page stays `?v=r57` and still needs build 82.

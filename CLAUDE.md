@@ -3886,6 +3886,12 @@ the suites use are unchanged. `docs/review.html` has a progress bar, counts, a h
 `tests/studio-clientsplit-worker.mjs` (6), `tests/studio-imagery-rule-worker.mjs` (4); `tests/studio-express-browser.mjs` EB7
 unticks the pre-ticked form before it asserts that nothing makes no link.
 
+**The split ran on live on 14 December 2026; build p83 corrects its dry run (`CREATIVE-STUDIO.md` s.72.5).** Hands Off Our
+Fuel is a client on live (`hoof`); MCA no longer holds the campaign. A dry run made after the split read the wordmark from the
+first client's kit, which no longer has the campaign, and said the new client would have no logo. The plan now carries
+`marks.hasLogo` from the new client's own kit and `tools/studio-split.py` says the client keeps its logo. Nothing else changed
+(no page change, `?v=r57`); a confirmed second run was already safe. Harness: `tests/studio-clientsplit-worker.mjs` CS7 (7).
+
 Phase 1, the ground:
 
 - **Projects own everything.** D1 `studio_projects` (ns, campaign, title,
