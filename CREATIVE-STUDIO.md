@@ -4900,3 +4900,45 @@ Harness: `tests/studio-house-refs-worker.mjs` (9), `tests/studio-house-test.py` 
 2. Where a full-size copy of a published piece exists, file it (`engine-ingest.py ... --house`) and take the flag off the
    small Ad Library copy (`--id <id> --off`): the newest of a campaign is attached first, but both would be on offer.
 3. Check one project: `GET /studio/get?id=` then a brief run, and read "What informed this creative?" for the house ids.
+
+---
+
+## 75. The Connections boxes are not password boxes; the sheet's first live run (page `?v=r59`, no worker change; 15 December 2026)
+
+### 75.1 The sheet script in real Google
+
+On 15 December 2026 the shared script of s.73 was set up for the first time: a project "Creative Studio sheets" in the owner's
+Google account, deployed as a web app (Execute as: Me, Who has access: Anyone; the Workspace offered "Anyone"), authorised by
+the owner. Pairing from Connections worked ("Sheet connection on, every client"), MCA's sheet connected by its ordinary
+address and was named back, "Send a test" answered "the connection opened the sheet", and "Update the sheet now" on a project
+with one shared piece made that project's tab from the template and its Overview row, and removed the hand-made examples.
+
+Not seen yet:
+- **The artwork as a picture.** The one piece written was not reviewable (its current version had not passed its checks), so
+  its cell reads "The artwork is not ready to show yet". Whether `IMAGE()` loads `/sheet/art` is still unproven.
+- **"Shared with the client"** was blank for that piece although its link was made on 5 October (and has since expired). Not
+  looked into.
+- Test projects are skipped by `stSheetSync`, so a tester's shared piece cannot be used to try the sheet.
+
+### 75.2 The fault
+
+The Slack and Sheet connection boxes were `type="password"` so an address would not sit readable on a shared screen. Chrome's
+password manager treats any password box as somewhere to put a saved password: it filled the Slack box when the panel opened,
+and again when the Google Sheet box beside it was typed in. A Save then sent that saved password to the worker as the Slack
+address. The worker refused it (`bad_slack_address`) and stored nothing, but it should never have left the page, and the Save
+it rode on was lost.
+
+### 75.3 The change (page only)
+
+- Both boxes are `type="text"` with class `st-secret`, masked by `-webkit-text-security: disc` while they hold anything, and
+  marked for password managers to skip (`autocomplete="off"`, `data-1p-ignore`, `data-lpignore`, `data-bwignore`,
+  `data-form-type="other"`).
+- `connNotAddress` in `docs/studio.js`: before Save sends anything, a Slack value that does not start
+  `https://hooks.slack.com/`, a sheet connection that does not start `https://script.google.com/`, or a sheet that is neither
+  a `https://docs.google.com/` address nor a bare sheet id, is refused in the page with the usual explanation ending "Nothing
+  was sent." The worker still decides whether an address of the right kind is a good one.
+- The page moves to `?v=r59`; it still needs build 84.
+
+Harness: `tests/studio-share-browser.mjs` SB4 (not a password box, marked to be skipped, still masked, what is not an address
+is never sent) and SB5 (the sheet connection box).
+

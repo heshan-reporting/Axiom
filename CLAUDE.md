@@ -3895,7 +3895,7 @@ the suites use are unchanged. `docs/review.html` has a progress bar, counts, a h
 unticks the pre-ticked form before it asserts that nothing makes no link.
 
 **The client's review sheet, rebuilt: one shared script, a sheet's ordinary link, the artwork shown (build
-`2026-12-15.studio-p84`, page `?v=r58`; `CREATIVE-STUDIO.md` s.73).** This replaces the sheet half of the p82 note above
+`2026-12-15.studio-p84`, page `?v=r58`; `CREATIVE-STUDIO.md` s.73).** Page r59 (s.75, 15 December 2026) makes the Slack and Sheet connection boxes masked text boxes, not password boxes, and refuses in the page what is not an address: a password manager had filled them and a Save sent a saved password as the Slack address. The script first ran in real Google that day (s.75.1); the artwork picture is still unseen. This replaces the sheet half of the p82 note above
 (`ST_SHEET_ROWS`, a script per spreadsheet, `STUDIO_SHEET_KEY` are gone). ONE Apps Script for the agency
 (`tools/studio-sheet.gs` v2) opens each client's spreadsheet by id; it is paired once (`POST /studio/connections {ns, hub}`:
 the worker makes the key, the script keeps it as `STUDIO_KEY`; KV `studio_sheets._hub`), then a client is its sheet's ordinary

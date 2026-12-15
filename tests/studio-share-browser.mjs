@@ -112,8 +112,17 @@ await T.t('SB4 where replies go is said; staff connect Slack from the panel, a w
   const conn = R + '.st-review .st-share-conn '; const setup = R + '.st-offer-box[aria-label="Connections"] ';
   ok(/Slack off/.test(await page.textContent(conn)) && /Google Sheet off/.test(await page.textContent(conn)), await page.textContent(conn));
   await page.click(conn + 'button:has-text("Connections")'); await page.waitForSelector(setup);
-  await page.fill(setup + 'input[aria-label="Slack webhook address"]', 'https://evil.example/hook'); await page.click(setup + 'button:has-text("Save")');
-  await until(async () => /hooks\.slack\.com\/services/.test(await page.textContent(setup + '[role=status]').catch(() => '')), 'the wrong address explained');
+  // r59: a browser's password manager fills password boxes with a saved password (seen in Chrome on 15 December 2026, where a
+  // Save then sent one as the Slack address). The address boxes are not password boxes, are still masked, and what is not an
+  // address never leaves the page
+  const slackIn = setup + 'input[aria-label="Slack webhook address"]'; const sent = []; const onReq = r => { if (/\/studio\/connections$/.test(r.url()) && r.method() === 'POST') sent.push(r.postData() || ''); }; page.on('request', onReq);
+  ok((await page.getAttribute(slackIn, 'type')) !== 'password', 'the Slack box is not a password box, so a password manager leaves it alone');
+  eq([await page.getAttribute(slackIn, 'autocomplete'), await page.getAttribute(slackIn, 'data-1p-ignore'), await page.getAttribute(slackIn, 'data-lpignore')], ['off', 'true', 'true'], 'and it is marked for password managers to skip');
+  await page.fill(slackIn, 'a-saved-password-0000'); eq(await page.$eval(slackIn, e => getComputedStyle(e).webkitTextSecurity), 'disc', 'what is typed in it is still masked');
+  await page.click(setup + 'button:has-text("Save")'); await until(async () => /hooks\.slack\.com\/services/.test(await page.textContent(setup + '[role=status]').catch(() => '')), 'what is not an address is explained');
+  ok(/Nothing was sent/.test(await page.textContent(setup + '[role=status]')), 'and the page says it was not sent'); await page.waitForTimeout(300); eq(sent.length, 0, 'nor was it: what is not an address never leaves the page');
+  await page.fill(slackIn, 'https://evil.example/hook'); await page.click(setup + 'button:has-text("Save")');
+  await until(async () => /hooks\.slack\.com\/services/.test(await page.textContent(setup + '[role=status]').catch(() => '')), 'the wrong address explained'); await page.waitForTimeout(300); eq(sent.length, 0, 'an address on another host is not sent either'); page.off('request', onReq);
   await page.fill(setup + 'input[aria-label="Slack webhook address"]', 'https://hooks.slack.com/services/T000/B000/abcdefSECRET'); await page.click(setup + 'button:has-text("Save")');
   await until(async () => /Slack on/.test(await page.textContent(conn)), 'Slack on');
   eq(await page.inputValue(setup + 'input[aria-label="Slack webhook address"]'), '', 'the address is not left on screen'); ok(!/SECRET/.test(await page.textContent(R + '.st-review')), 'nor anywhere in the panel');
@@ -134,7 +143,7 @@ await T.t('SB5 staff pair the shared sheet script once, then connect the client\
   const conn = R + '.st-review .st-share-conn '; const setup = R + '.st-offer-box[aria-label="Connections"] '; const said = () => page.textContent(setup + '[role=status]').catch(() => '');
   const hubIn = setup + 'input[aria-label="Sheet connection address"]'; const sheetIn = setup + 'input[aria-label="Google Sheet address"]';
   await page.click(conn + 'button:has-text("Connections")'); await page.waitForSelector(setup);
-  ok(await page.isDisabled(sheetIn), 'a client\'s sheet waits for the sheet connection'); ok(/once for every client/i.test(await page.textContent(setup)), 'and the box says the connection is set once');
+  ok(await page.isDisabled(sheetIn), 'a client\'s sheet waits for the sheet connection'); ok((await page.getAttribute(hubIn, 'type')) !== 'password', 'the sheet connection box is not a password box either'); ok(/once for every client/i.test(await page.textContent(setup)), 'and the box says the connection is set once');
   await page.fill(hubIn, SHEET); await page.click(setup + 'button:has-text("Save")'); await until(async () => /script\.google\.com\/macros/.test(await said()), 'a sheet pasted as the connection is explained'); eq(hub.length, 0);
   await page.fill(hubIn, HUB); await page.click(setup + 'button:has-text("Save")'); await until(async () => /Sheet connection on/.test(await page.textContent(setup)), 'the connection is paired');
   eq(hub.length, 1); ok(hub[0].claim && hub[0].claim.length >= 40, 'the Studio made the key itself'); eq(await page.$(hubIn), null, 'the address is not left on screen, and is not asked for again');
