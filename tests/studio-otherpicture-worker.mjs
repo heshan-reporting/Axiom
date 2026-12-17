@@ -13,9 +13,12 @@
  *       correction when forced, and a correction to the layout or the words is forced as before
  * Run: node --experimental-sqlite tests/studio-otherpicture-worker.mjs */
 import { workerEnv, suite, eq, ok } from './worker-env.mjs';
+import { pngB64 } from './png.mjs';
 const T = suite('studio-otherpicture-worker (a picture\'s correction stays with that picture)');
 const w = await workerEnv({ keys: { 'staff-key': { n: 'Jo', r: 'full' } }, env: { ANTHROPIC_API_KEY: 'test', GEMINI_KEY: 'g' } });
 const St = (m, p, b) => w.call(m, p, b, 'staff-key');
+// p86: a painted piece is corrected as a whole, so the client's mark file has to be there, as it is for a real client
+await St('POST', '/brand/kit', { ns: 'mca', name: 'Minerals Council of Australia', palette: { primary: '#0E6A6E' }, campaigns: [], facts: [], logoB64: pngB64(16, 16, { fill: 0x11 }), logoMime: 'image/png' });
 const db = w.env.MIND_DB.db;
 const PLAN = { v: 5, format: '1:1', stage: { w: 1080, h: 1080 }, approach: 'artwork', finished: true, layers: [], baked: ['headline', 'support', 'logo'], image: { x: 0, y: 0, w: 100, h: 84 }, palette: { primary: '#0E6A6E' }, regions: [{ id: 'bg', role: 'background', x: 0, y: 0, w: 100, h: 84, prompt: 'A worker at dawn' }] };
 const EDITABLE = { v: 4, stage: { w: 1080, h: 1080 }, bg: '#0E6A6E', layers: [{ id: 'headline', type: 'text', role: 'headline', x: 6, y: 10, w: 80, h: 30, size: 6, weight: 700, color: '#FFFFFF' }] };

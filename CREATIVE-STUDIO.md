@@ -4996,3 +4996,67 @@ really do anything to fix it".
   still needs one press of Review before it can be approved.
 - The one render spent on the wrong correction (version 12 of the piece in the report) is in its History; nothing was removed.
 
+## 77. The Creative Partner on a painted piece, twenty templates, every MCA segment, and a story that becomes drafts (build `2026-12-16.studio-p86`, page `?v=r61`; 16 December 2026)
+
+Heshan, 15 December 2026: find the defects in the Creative Partner and make it production grade; more variation in designs and
+templates; widen the MCA search to every segment; and make a news story open straight in the Studio for its caption, words and
+artwork. Deploy the worker before pushing the page: r61 needs build 86.
+
+### 77.1 The Creative Partner
+
+A Full AI piece is one painted picture with no layers. The Partner did not know that, and nine defects followed. Each has a test
+that failed first (`tests/studio-partner-worker.mjs` PT1 to PT9, `tests/studio-partner-browser.mjs` PB1 to PB5):
+
+- A new headline was filed as words over the old painting; a layout direction laid live type on top of it; a confirmed render
+  replaced the whole piece with a bare background. Words on the tile and the look are now **proposed as one painting**, with the
+  old words beside the new and the cost; one press paints it. The caption still changes at once.
+- A proposal made for a picture the piece no longer holds is refused; one that could not start stays open to press again.
+- An adaptation to another channel was handed the other shape's bitmap. It is planned for its own shape.
+- A piece painted again lost the other words painted on it. They are carried.
+- A correction is painted as the whole piece with its mark, and is recorded only if it started.
+- After two corrections a piece could never be read again. The automatic review still stops at two; a person's request is always read.
+- The Partner never saw its own conversation. It is told what was said before, in order.
+- The review and the suggestions know the piece is painted, so neither calls a paid change free.
+
+### 77.2 Templates and variations
+
+Twenty templates (there were eight) in six purposes, each in four colourways (`ST_TPL_SCHEMES`: brand, light, accent, dark) and
+three alignments, laid out for every shape with the piece's own words. `stTplFlow` sizes the headline to its words;
+`stTplMarkGround` puts a kit-colour ground under a mark that would not read. A template states nothing the piece does not say.
+The panel has a search, purposes with counts, colourways and alignments. Full AI variations: twelve named approaches
+(`GET /studio/approaches`), up to five chosen by the person, the cost following the choice.
+
+### 77.3 Every segment
+
+- `CLIENT_SEGMENTS.mca` holds 23 segments, from fuel tax credits to MCA in the news. It is for reading only: `CLIENT_ISSUES`,
+  which the Den, the Sentinel and the narratives file under, is not touched, so no count or baseline moves. A client with no map
+  reads its own issues.
+- `GET /studio/news?ns=&days=` (1 to 7) merges the archive with the open news index on each segment, each story once, newest
+  first. No model call. One KV entry per client, asked again after half an hour, or five minutes when some searches failed; what
+  was kept is shown and the failure is said.
+- The filters were tuned on the live index on 16 December 2026, not only on made-up headlines: without them mine disasters abroad
+  and share tips on small companies filled the list. On the last look 532 headlines came back and 210 were kept; company notices
+  and share-price pieces (`SEG_SHARES`) are dropped whatever they touch. A story set abroad counts only when it names Australia too; a share tip only
+  where it is about policy, people, tax, safety or approvals. Word lists will miss some stories and let some through.
+- The Newsroom on a client shows the segments as chips. The Studio's "From Axiom" feed is widened the same way.
+
+### 77.4 A story becomes drafts
+
+"Make a creative" on a Newsroom story, or a card under "From the news" in the Studio's library, opens one page (`StoryDesk`):
+the story, the campaign, the channels, what to make, and the cost. Two ways on:
+
+- **Make the drafts.** The answer travels on the job (`input.auto`), and `stAutoNext` queues each next step as one ends: the
+  reading, the plan Axiom recommends, three directions with the first taken, the words, then the artwork in the mode asked for. It
+  goes through the Express build's own gates. The tick carries it on with the tab closed. `brief.auto` says where it stands.
+- **Step by step.** An ordinary Express project that waits at the plan.
+
+It stops, with the reason, where a person must decide: Axiom recommends not responding, the campaign is not chosen, or the artwork
+cannot start. Nothing is approved for anyone, and the history says the plan and the direction were taken in advance. A story whose
+page cannot be read is written from its headline only when the person says so, and the source is marked as such.
+
+### 77.5 Evidence and limits
+
+- `tests/studio-segnews-worker.mjs` (10), `tests/studio-story-browser.mjs` (7), `tests/studio-designs-worker.mjs` (6),
+  `tests/studio-designs-browser.mjs` (2), and the Partner's 9 and 5. All with mocked models.
+- Not done: no real model or image call has been made with any of this, so the quality of real drafts from a story is unseen. The
+  first direction is taken because none is marked as recommended. Only the first Full AI variation to land is reviewed by itself.

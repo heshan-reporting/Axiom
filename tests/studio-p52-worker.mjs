@@ -33,7 +33,7 @@ await S.t('TP1: eight original templates laid out with the piece\'s words, the c
     const { P, a } = await setup(w);
     const n0 = w.env.MIND_DB.db.prepare('SELECT COUNT(*) AS n FROM studio_versions').get().n;
     const r = await F(w, 'GET', '/studio/templates?asset=' + a.id); eq(r.status, 200, JSON.stringify(r.body).slice(0, 300));
-    const T = r.body.templates; eq(T.map(t => t.id), ['myth_fact', 'stat_card', 'quote', 'announcement', 'carousel_opener', 'event', 'petition', 'explainer']);
+    const T = r.body.templates; eq(T.map(t => t.id).slice(0, 8), ['myth_fact', 'stat_card', 'quote', 'announcement', 'carousel_opener', 'event', 'petition', 'explainer']); ok(T.length >= 20, 'p86: twelve more beside them');
     for (const t of T) {
       const L = t.layout; ok(L && L.stage && L.stage.w === 1080 && L.stage.h === 1350, t.id + ' at the piece\'s format');
       const hl = L.layers.find(l => l.role === 'headline'); ok(hl, t.id + ' carries the headline layer');

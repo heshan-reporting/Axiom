@@ -364,21 +364,33 @@
   /* ------------------------------------------------------------ templates (P52): original layouts filled with this piece's words */
   /** The template library for the asset on screen: each template laid out by the worker for this format with the piece's own words,
       the campaign's colours and its mark by policy, then measured here as it would export; Use this template is a layout
-      version, no render. Search narrows by name, use and tags. */
+      version, no render. r61: twenty layouts, each in four colourways and two alignments, found by purpose or by a word. */
   function TemplatesPanel({ a, v, ns, comp, ro, onApply }) {
-    const [open, setOpen] = useState(false); const [q, setQ] = useState(''); const [list, setList] = useState(null); const [err, setErr] = useState(''); const [using, setUsing] = useState('');
-    useEffect(() => { if (!open) return; let live = true; setList(null); setErr(''); const t = setTimeout(() => { call('/studio/templates?asset=' + encodeURIComponent(a.id) + (q.trim() ? '&q=' + encodeURIComponent(q.trim()) : '')).then(d => { if (live) setList(d.templates || []); }).catch(e => { if (live) { setErr(e.message || 'not read'); setList([]); } }); }, q ? 250 : 0); return () => { live = false; clearTimeout(t); }; }, [open, q, a.id, v && v.id]);
-    const measured = useMemo(() => (list || []).map(t => Object.assign({}, t, { m: comp.ready && v ? measureAt(t.layout, v.copy, imagesFor(t.layout, v.layout, comp.imgs || {}), comp, a) : null })), [list, comp.ready, comp.key]);
+    const [open, setOpen] = useState(false); const [q, setQ] = useState(''); const [d, setD] = useState(null); const [err, setErr] = useState(''); const [using, setUsing] = useState('');
+    const [scheme, setScheme] = useState('brand'); const [align, setAlign] = useState(''); const [group, setGroup] = useState('');
+    useEffect(() => { if (!open) return; let live = true; setErr(''); const t = setTimeout(() => { call('/studio/templates?asset=' + encodeURIComponent(a.id) + '&scheme=' + scheme + (align ? '&align=' + align : '') + (q.trim() ? '&q=' + encodeURIComponent(q.trim()) : '')).then(x => { if (live) setD(x); }).catch(e => { if (live) { setErr(e.message || 'not read'); setD(x => x || { templates: [] }); } }); }, q ? 250 : 0); return () => { live = false; clearTimeout(t); }; }, [open, q, scheme, align, a.id, v && v.id]);
+    useEffect(() => { setD(null); }, [a.id]);
+    const all = d ? d.templates || [] : []; const groups = Array.from(new Set(all.map(t => t.group).filter(Boolean)));
+    const here = group && groups.indexOf(group) >= 0 ? group : '';
+    const list = useMemo(() => all.filter(t => !here || t.group === here).map(t => Object.assign({}, t, { m: comp.ready && v ? measureAt(t.layout, v.copy, imagesFor(t.layout, v.layout, comp.imgs || {}), comp, a) : null })), [d, here, comp.ready, comp.key]);
     if ((a.locks || {}).layout || !v || v.mode === 'copy' || v.mode === 'finished' || v.mode === 'artwork') return null;
-    const use = async t => { setUsing(t.id); try { await onApply(t); } finally { setUsing(''); } };
-    return html`<section class="st-vars st-templates" aria-label="Templates">
-      <div class="st-vars-head"><b>Templates</b> <span class="ov-dim">eight original layouts - myth and fact, stat card, quote, announcement, carousel opener, event, petition, explainer - with this piece's words, the campaign's colours and its mark. Free, no generation.</span> <button class="ov-link" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'hide' : 'show'}</button></div>
-      ${open ? html`<input class="st-in st-tpl-search" type="search" value=${q} onInput=${e => setQ(e.target.value)} placeholder="Search templates (stat, quote, petition...)" aria-label="Search templates" />
+    const use = async t => { setUsing(t.id); try { await onApply(Object.assign({}, t, { scheme, align: align || undefined })); } finally { setUsing(''); } };
+    const noPic = !(v.image && v.image.key); const wantsPic = t => t.photo && noPic;
+    const state = t => { if (!t.m) return html`<span class="ov-dim">measuring...</span>`; const left = t.m.blocking.filter(x => !(wantsPic(t) && /imagery missing/.test(x))); return left.length ? html`<${K.Chip} kind="bad" title=${left.join('; ')}>${left.length} to fix</${K.Chip}>` : wantsPic(t) ? html`<${K.Chip} kind="warn" title="The layout is sound. Its picture is made when you ask for it: one render">needs a picture</${K.Chip}>` : html`<${K.Chip} kind="ok">passes</${K.Chip}>`; };
+    const sw = { brand: ['var(--tp-p)', 'var(--tp-s)'], light: ['#F7F4EE', 'var(--tp-p)'], accent: ['var(--tp-s)', '#13232F'], dark: ['#13232F', 'var(--tp-s)'] };
+    return html`<section class="st-vars st-templates" aria-label="Templates" style=${{ '--tp-p': 'var(--st-client-accent,var(--sk-accent))', '--tp-s': '#F2A541' }}>
+      <div class="st-vars-head"><b>Templates</b> <span class="ov-dim">Twenty layouts in four colourways, filled with this piece's words, the campaign's colours and its mark. Free, no generation.</span> <button class="ov-link" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'hide' : 'show'}</button></div>
+      ${open ? html`<div class="st-tpl-bar">
+          <input class="st-in st-tpl-search" type="search" value=${q} onInput=${e => setQ(e.target.value)} placeholder="Search templates (stat, quote, news, petition...)" aria-label="Search templates" />
+          <div class="st-tpl-row" role="group" aria-label="Colourway">${((d && d.schemes) || []).map(x => html`<button key=${x.id} type="button" class="st-tpl-sw" aria-pressed=${scheme === x.id} data-scheme=${x.id} onClick=${() => setScheme(x.id)}><i aria-hidden="true" style=${{ background: 'linear-gradient(135deg,' + (sw[x.id] || sw.brand)[0] + ' 0 58%,' + (sw[x.id] || sw.brand)[1] + ' 58%)' }}></i>${x.name}</button>`)}</div>
+          <div class="st-tpl-row" role="group" aria-label="Alignment">${[{ id: '', name: 'As drawn' }].concat((d && d.aligns) || []).map(x => html`<button key=${x.id || 'own'} type="button" class="st-tpl-chip" aria-pressed=${align === x.id} data-align=${x.id || 'own'} onClick=${() => setAlign(x.id)}>${x.name}</button>`)}</div>
+          ${groups.length > 1 ? html`<div class="st-tpl-row" role="group" aria-label="Purpose">${[''].concat(groups).map(g => html`<button key=${g || 'all'} type="button" class="st-tpl-chip" aria-pressed=${here === g} onClick=${() => setGroup(g)}>${g || 'All'} <span class="ov-dim">${g ? all.filter(t => t.group === g).length : all.length}</span></button>`)}</div>` : null}
+        </div>
         ${err ? html`<div class="ov-dim" role="alert">Not read: ${err}</div>` : null}
-        ${list === null ? html`<div class="ov-dim st-pad" role="status">Laying out each template for ${a.format}...</div>` : !measured.length ? html`<div class="ov-dim st-pad">No template matches "${q}".</div>` : html`<div class="st-vars-grid">${measured.map(t => html`<div key=${t.id} class="st-var" data-template=${t.id}>
+        ${d === null ? html`<div class="ov-dim st-pad" role="status">Laying out each template for ${a.format}...</div>` : !list.length ? html`<div class="ov-dim st-pad">No template matches "${q}".</div>` : html`<div class="st-vars-grid">${list.map(t => html`<div key=${t.id} class="st-var" data-template=${t.id}>
           <${K.Composition} v=${Object.assign({}, v, { layout: t.layout })} a=${a} ns=${ns} size="card" />
           <div class="st-var-name">${t.name}</div><div class="ov-dim st-var-why">${t.use}</div>
-          <div class="st-var-state">${!t.m ? html`<span class="ov-dim">measuring...</span>` : t.m.ok ? html`<${K.Chip} kind="ok">passes</${K.Chip}>` : html`<${K.Chip} kind="bad" title=${t.m.blocking.join('; ')}>${t.m.blocking.length} to fix</${K.Chip}>`}${t.m && t.m.score ? html` <span class="ov-dim" title="measured design quality">design ${t.m.score.score}</span>` : null}</div>
+          <div class="st-var-state">${state(t)}</div>
           ${!ro ? html`<button class="btn sm ghost" disabled=${!!using} onClick=${() => use(t)}>${using === t.id ? 'Saving...' : 'Use this template'}</button>` : null}</div>`)}</div>`}` : null}
     </section>`;
   }

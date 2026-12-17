@@ -3911,6 +3911,8 @@ verified: the script has never run in Google (stand-in only), so `IMAGE()` on th
 `tests/studio-sheet-script-test.mjs` (7), `tests/studio-clientnotify-worker.mjs` (9), `tests/studio-s2-worker.mjs`,
 `tests/studio-share-browser.mjs` (7).
 
+**A story becomes drafts; the Partner on a painted piece; twenty templates; every MCA segment (build `2026-12-16.studio-p86`, page `?v=r61`; `CREATIVE-STUDIO.md` s.77, 16 December 2026).** On a painted Full AI piece the Partner proposes one painting for words and look (never live type over the bitmap) and is given its own conversation; twenty templates with `scheme` and `align`; `CLIENT_SEGMENTS` (23 MCA segments, reading only, never `CLIENT_ISSUES`) behind `GET /studio/news`; a story opens `StoryDesk`, and `input.auto` on the job lets `stAutoNext` carry it to first drafts through the Express gates, stopping for a person where a rule wants one, approving nothing.
+
 **The split ran on live on 14 December 2026; build p83 corrects its dry run (`CREATIVE-STUDIO.md` s.72.5).** Hands Off Our
 Fuel is a client on live (`hoof`); MCA no longer holds the campaign. A dry run made after the split read the wordmark from the
 first client's kit, which no longer has the campaign, and said the new client would have no logo. The plan now carries

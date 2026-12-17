@@ -28,7 +28,7 @@ await T.t('DE1: templates drawn with the piece\'s words, measured, searchable; U
     await openDesign(page); await tool(page, 'Design');
     await page.click(R + 'section[aria-label="Templates"] .st-vars-head button.ov-link');
     await page.waitForSelector(R + '.st-templates [data-template="stat_card"] .st-var-state :is(.st-chip, [class*="chip"])', { timeout: 20000 }).catch(() => {});
-    const ids = await page.$$eval(R + '.st-templates [data-template]', els => els.map(e => e.dataset.template)); eq(ids.length, 8, 'eight templates: ' + ids.join(', '));
+    const ids = await page.$$eval(R + '.st-templates [data-template]', els => els.map(e => e.dataset.template)); eq(ids.length, 20, 'twenty templates: ' + ids.join(', '));
     const states = await page.$$eval(R + '.st-templates .st-var-state', els => els.map(e => e.textContent.trim()));
     ok(states.every(s => /passes|to fix|measuring/.test(s)), 'each measured: ' + states.join(' | '));
     await page.fill(R + 'input[aria-label="Search templates"]', 'petition'); await page.waitForFunction(() => document.querySelectorAll('#studio-root .st-templates [data-template]').length === 1, null, { timeout: 10000 });

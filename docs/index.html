@@ -24,29 +24,29 @@
 <script src="release.js?v=r1" defer></script>
 <script src="topics.js?v=r1" defer></script>
 <script src="content.js?v=r3" defer></script>
-<link rel="stylesheet" href="studio-progress.css?v=r60">
-<link rel="stylesheet" href="studio-flow.css?v=r60">
-<link rel="stylesheet" href="studio-skin.css?v=r60">
-<link rel="stylesheet" href="studio-guided.css?v=r60">
-<link rel="stylesheet" href="studio-editor.css?v=r60">
-<link rel="stylesheet" href="studio-shell.css?v=r60">
-<link rel="stylesheet" href="studio-polish.css?v=r60">
-<link rel="stylesheet" href="den.css?v=r60">
+<link rel="stylesheet" href="studio-progress.css?v=r61">
+<link rel="stylesheet" href="studio-flow.css?v=r61">
+<link rel="stylesheet" href="studio-skin.css?v=r61">
+<link rel="stylesheet" href="studio-guided.css?v=r61">
+<link rel="stylesheet" href="studio-editor.css?v=r61">
+<link rel="stylesheet" href="studio-shell.css?v=r61">
+<link rel="stylesheet" href="studio-polish.css?v=r61">
+<link rel="stylesheet" href="den.css?v=r61">
 <link rel="stylesheet" href="den-brief.css?v=r2">
 <link rel="stylesheet" href="den-flags.css?v=r2">
 <link rel="stylesheet" href="den-today.css?v=r4">
 <link rel="stylesheet" href="den-snapshot.css?v=r2">
 <link rel="stylesheet" href="den-desk.css?v=r1">
 <link rel="stylesheet" href="den-tour.css?v=r1">
-<script src="studio-render.js?v=r60" defer></script>
-<script src="studio-progress.js?v=r60" defer></script>
-<script src="studio-merge.js?v=r60" defer></script>
-<script src="studio.js?v=r60" defer></script>
-<script src="studio-guided.js?v=r60" defer></script>
-<script src="studio-editor.js?v=r60" defer></script>
-<script src="studio-canvas.js?v=r60" defer></script>
-<script src="studio-style.js?v=r60" defer></script>
-<script src="studio-brandmem.js?v=r60" defer></script>
+<script src="studio-render.js?v=r61" defer></script>
+<script src="studio-progress.js?v=r61" defer></script>
+<script src="studio-merge.js?v=r61" defer></script>
+<script src="studio.js?v=r61" defer></script>
+<script src="studio-guided.js?v=r61" defer></script>
+<script src="studio-editor.js?v=r61" defer></script>
+<script src="studio-canvas.js?v=r61" defer></script>
+<script src="studio-style.js?v=r61" defer></script>
+<script src="studio-brandmem.js?v=r61" defer></script>
 <script src="sources.js?v=r3" defer></script>
 <script src="den-flags.js?v=r3" defer></script>
 <script src="den-today.js?v=r4" defer></script>
@@ -443,6 +443,9 @@ html.gsap .view.on>*{animation:none}
 .wi-sig{display:flex;align-items:center;gap:4px;flex-shrink:0;padding-top:5px}
 .wi-read{font-family:var(--fm);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ac);border:1px solid rgba(255,255,255,.14);border-radius:6px;padding:2px 7px;flex-shrink:0;align-self:flex-start;cursor:pointer}
 .wi-read:hover,.wi-read:focus-visible{border-color:var(--ac);outline:none}
+.wi-make{font-family:var(--fm);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;border:1px solid color-mix(in srgb,var(--ac) 45%,transparent);border-radius:6px;padding:2px 7px;flex-shrink:0;align-self:flex-start;cursor:pointer;background:color-mix(in srgb,var(--ac) 14%,transparent);color:var(--t0);white-space:nowrap;transition:background .16s var(--ease)}
+.wi-make:hover,.wi-make:focus-visible{background:color-mix(in srgb,var(--ac) 28%,transparent);outline:none;border-color:var(--ac)}
+@media (max-width:700px){.wi{flex-wrap:wrap}.wi-body{flex-basis:calc(100% - 100px)}}
 .wi-ft{margin:-4px 0 10px 102px;padding:10px 14px;border-left:2px solid var(--ac);font-size:13px;line-height:1.55;color:var(--t1)}
 .wi-ft p{margin:0 0 8px}
 .wi-ft mark{background:rgba(93,212,229,.22);color:inherit;padding:0 2px;border-radius:2px}
@@ -2320,6 +2323,7 @@ select option,select optgroup{background-color:var(--x-bg2);color:var(--t1)}
             <button class="chip on" onclick="setNewsWindow(72,this)">72h</button>
           </div>
           <div class="chips" id="news-scope" style="margin-bottom:8px;align-items:center" role="group" aria-label="Which stories the Newsroom shows" hidden></div>
+          <div class="chips" id="news-segs" style="margin-bottom:8px" role="group" aria-label="Segments of the client's industry" hidden></div>
           <div class="chips" id="news-chips"></div>
           <div class="wire" id="news-list"><div class="skel" style="height:56px;margin-bottom:8px"></div><div class="skel" style="height:56px;margin-bottom:8px"></div><div class="skel" style="height:56px"></div></div>
         </div>
@@ -5054,8 +5058,46 @@ function newsRelevant(it,ns){
 function newsPool(){
   const base=NEWS_SEARCH?NEWS_SEARCH.items:state.news;
   const ns=newsScopeNs();if(!ns)return base;
-  newsLoadEntities();
-  return base.filter(it=>newsRelevant(it,ns));
+  newsLoadEntities();newsLoadSegs(ns);
+  const own=base.filter(it=>newsRelevant(it,ns));
+  if(!(NEWS_SEG&&NEWS_SEG.ns===ns&&NEWS_SEG.items.length))return own;
+  // the client's segments (worker p86) and the feed's own stories as one list, each story once: the segment's copy carries its
+  // segments and its archive row, so it is the one kept
+  const key=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().slice(0,80);
+  const seen=new Set(NEWS_SEG.items.map(it=>key(it.title)));
+  return NEWS_SEG.items.concat(own.filter(it=>!seen.has(key(it.title)))).sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
+}
+/* Every segment of the client's industry (Heshan, 15 December 2026): /studio/news reads the archive and the open index on each
+   one. Client news, so it needs a key; without one, or against an older worker, the Newsroom stays as it was. Read again after
+   fifteen minutes. NEWS_SEG_ON is the one segment being read, '' for every one. */
+let NEWS_SEG=null,NEWS_SEG_ON='';
+function newsLoadSegs(ns){
+  if(NEWS_SEG&&NEWS_SEG.ns===ns&&Date.now()-NEWS_SEG.at<15*60000)return;
+  const same=NEWS_SEG&&NEWS_SEG.ns===ns;if(!same)NEWS_SEG_ON='';
+  NEWS_SEG={ns,at:Date.now(),items:same?NEWS_SEG.items:[],segments:same?NEWS_SEG.segments:[]};
+  api('/studio/news?days=3&ns='+encodeURIComponent(ns)).then(d=>{
+    if(!NEWS_SEG||NEWS_SEG.ns!==ns)return;
+    NEWS_SEG.segments=d.segments||[];
+    NEWS_SEG.items=(d.items||[]).filter(x=>x&&x.title).map(x=>({title:x.title,link:x.url,src:x.outlet,date:new Date(x.at).toISOString(),desc:x.desc||'',tone:x.tone,id:x.id||0,segments:x.segments||[]}));
+    renderNews();
+  }).catch(()=>{});
+}
+function newsSegName(id){const s=((NEWS_SEG&&NEWS_SEG.segments)||[]).find(x=>x.id===id);return s?s.name:'';}
+function setNewsSeg(id){NEWS_SEG_ON=id||'';renderNews();}
+function renderNewsSegs(all,ns){
+  const el=$('news-segs');if(!el)return;
+  const segs=ns&&NEWS_SEG&&NEWS_SEG.ns===ns?NEWS_SEG.segments:[];
+  const n={};all.forEach(it=>(it.segments||[]).forEach(s=>{n[s]=(n[s]||0)+1;}));
+  const live=segs.filter(s=>n[s.id]||s.id===NEWS_SEG_ON);
+  el.hidden=!live.length;if(!live.length){el.innerHTML='';return;}
+  el.innerHTML='<button class="chip'+(NEWS_SEG_ON?'':' on')+'" aria-pressed="'+(!NEWS_SEG_ON)+'" onclick="setNewsSeg(\'\')">Every segment</button>'+
+    live.map(s=>'<button class="chip'+(NEWS_SEG_ON===s.id?' on':'')+'" aria-pressed="'+(NEWS_SEG_ON===s.id)+'" onclick="setNewsSeg(\''+jsAttr(s.id)+'\')">'+esc(s.name)+' \u00b7 '+(n[s.id]||0)+'</button>').join('');
+}
+/* A story straight into the Creative Studio: it opens on one page with the story already in it; nothing is made or spent here. */
+function newsMake(ev,i){
+  ev.preventDefault();ev.stopPropagation();
+  const it=NEWS_LAST[i];if(!it||!window.AXUI)return;
+  AXUI.goto('studio',{ns:newsNs()||undefined,from:'newsroom',story:{id:it.id||0,title:it.title,url:it.link||'',outlet:it.src||'',at:Date.parse(it.date)||0,desc:it.desc||'',segments:(it.segments||[]).map(newsSegName).filter(Boolean)}});
 }
 function setNewsAll(all){NEWS_ALL=!!all;renderNews();}
 function renderNewsScope(){
@@ -5066,7 +5108,7 @@ function renderNewsScope(){
   el.hidden=false;
   el.innerHTML='<button class="chip'+(NEWS_ALL?'':' on')+'" onclick="setNewsAll(false)" aria-pressed="'+(!NEWS_ALL)+'">'+esc(name)+' only</button>'+
     '<button class="chip'+(NEWS_ALL?' on':'')+'" onclick="setNewsAll(true)" aria-pressed="'+NEWS_ALL+'">All news</button>'+
-    '<span class="scope-hint">'+(NEWS_ALL?'Every story from every source. ':'Stories on '+esc(name)+'\'s issues, or naming its registered people and organisations. ')+'Set in the Scope bar above.</span>';
+    '<span class="scope-hint">'+(NEWS_ALL?'Every story from every source. ':'Stories on every segment of '+esc(name)+'\'s work, or naming its registered people and organisations. ')+'Set in the Scope bar above.</span>';
 }
 window.addEventListener('ax:scope',()=>{NEWS_ALL=false;if(Array.isArray(state.news))renderNews();});
 function newsWindowFilter(items){
@@ -5086,23 +5128,25 @@ function rowSignal(it){
   return '<span class="wi-sig"><b style="background:'+tcol+'" title="headline tone"></b>'+pd+'</span>';
 }
 function renderNews(list){
-  const base=newsPool(),ns=newsScopeNs();
+  const pool=newsPool(),ns=newsScopeNs();if(!ns)NEWS_SEG_ON='';
+  renderNewsSegs(newsWindowFilter(pool),ns);
+  const base=NEWS_SEG_ON?pool.filter(it=>(it.segments||[]).indexOf(NEWS_SEG_ON)>=0):pool;
   const items=newsWindowFilter(list||base);
   NEWS_LAST=items;
   renderNewsScope();
   const srcs={};base.forEach(n=>{srcs[n.src]=(srcs[n.src]||0)+1;});
-  $('news-count').textContent=(NEWS_SEARCH?'"'+NEWS_SEARCH.q.toUpperCase()+'" · ':ns?newsClientName(ns).toUpperCase()+' · ':'')+Object.keys(srcs).length+' SOURCES · '+items.length+' STORIES · '+NEWS_WINDOW+'H';
+  $('news-count').textContent=(NEWS_SEARCH?'"'+NEWS_SEARCH.q.toUpperCase()+'" · ':ns?newsClientName(ns).toUpperCase()+' · '+(NEWS_SEG_ON?newsSegName(NEWS_SEG_ON).toUpperCase()+' · ':''):'')+Object.keys(srcs).length+' SOURCES · '+items.length+' STORIES · '+NEWS_WINDOW+'H';
   $('news-chips').innerHTML='<button class="chip on" onclick="filterSrc(null,this)">All</button>'+
     Object.entries(srcs).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([s,n])=>
       '<button class="chip" onclick="filterSrc(\''+jsAttr(s)+'\',this)">'+esc(s)+' · '+n+'</button>').join('');
   $('news-list').innerHTML=items.length?items.slice(0,60).map((it,i)=>
-    '<a class="wi" href="'+esc(it.link||'#')+'" target="_blank" rel="noopener"><span class="wi-src">'+esc(it.src||'')+'</span><span class="wi-body"><span class="wi-t">'+esc(it.title)+'</span>'+issueChip(it.title)+(it.desc?'<span class="wi-d">'+esc(it.desc)+'</span>':'')+'</span>'+rowSignal(it)+'<span class="wi-time">'+ago(it.date)+'</span>'+(it.link?'<span class="wi-read" role="button" tabindex="0" title="Read the article here, where the publisher makes the text public" onclick="newsRead(event,'+i+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \')newsRead(event,'+i+')">Read</span>':'')+'</a>').join('')
+    '<a class="wi" href="'+esc(it.link||'#')+'" target="_blank" rel="noopener"><span class="wi-src">'+esc(it.src||'')+'</span><span class="wi-body"><span class="wi-t">'+esc(it.title)+'</span>'+issueChip(it.title)+(it.desc?'<span class="wi-d">'+esc(it.desc)+'</span>':'')+'</span>'+rowSignal(it)+'<span class="wi-time">'+ago(it.date)+'</span>'+(it.link?'<span class="wi-read" role="button" tabindex="0" title="Read the article here, where the publisher makes the text public" onclick="newsRead(event,'+i+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \')newsRead(event,'+i+')">Read</span>':'')+(window.AX_ROLE==='read'?'':'<span class="wi-make" role="button" tabindex="0" title="Open this story in the Creative Studio: caption, words and artwork" onclick="newsMake(event,'+i+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \')newsMake(event,'+i+')">Make a creative</span>')+'</a>').join('')
     :'<div class="empty">'+(ns?'Nothing on '+esc(newsClientName(ns))+'\'s issues in the last '+NEWS_WINDOW+' hours. Widen the window, choose All news above, or search the full Google index.':'Nothing in the last '+NEWS_WINDOW+' hours matched. Widen the window or search the full Google index above.')+'</div>';
 }
 function filterSrc(src,btn){
   document.querySelectorAll('#news-chips .chip').forEach(b=>b.classList.remove('on'));
   if(btn)btn.classList.add('on');
-  renderNews(src?newsPool().filter(n=>n.src===src):null);
+  renderNews(src?newsPool().filter(n=>n.src===src&&(!NEWS_SEG_ON||(n.segments||[]).indexOf(NEWS_SEG_ON)>=0)):null);
 }
 function exportNewsCSV(){
   const rows=[['date','source','title','tone','parties','link']].concat(NEWS_LAST.map(it=>{

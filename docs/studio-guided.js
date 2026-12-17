@@ -189,20 +189,30 @@
       <div class="st-compose-foot ov-dim" role="status">${added ? html`<b class="st-added-note">Added to the brief: ${added}.</b> ` : null}${n ? n + ' piece' + (n === 1 ? '' : 's') + ' of material: read together as one brief' : 'Nothing added yet: write, paste, link or upload'}</div>
     </div>`;
   }
+  /** A story as a source: its page where the publisher makes it public, else what Axiom's archive holds of it, else its headline and
+      summary, marked as such so nothing is written as if the article had been read. `thin` says which of the last two it was. */
+  async function storySource(pid, st) {
+    let why = '';   // tried quietly: a page that cannot be read is not a failure here, and what was used instead is said where it is decided
+    if (/^https?:/.test(st.url || '')) { try { const r = await call('/studio/source/url', { project: pid, url: st.url }); if (r && r.id) return { id: r.id }; } catch (e) { why = e && e.paywall ? 'it is behind a paywall' : 'the page could not be read'; } }
+    if (st.id) { try { const r = await call('/studio/source/item', { project: pid, type: 'news', id: st.id }); if (r && r.id) return { id: r.id, thin: (r.chars || 0) >= 900 ? '' : why || 'only its summary is on file' }; } catch (e) {} }
+    const text = ['Headline: ' + st.title, [st.outlet, st.at ? new Date(st.at).toISOString().slice(0, 10) : ''].filter(Boolean).join(', '), st.desc || '', 'Only this headline' + (st.desc ? ' and summary were' : ' was') + ' available: the article itself was not read. State nothing about the story beyond these words.'].filter(Boolean).join('\n\n');
+    const r = await call('/studio/source', { project: pid, kind: 'analyse:article', name: String(st.title || 'Story').slice(0, 80), text, provenance: st.url || 'news headline' }); return { id: r.id, thin: why || 'it has no page to read' };
+  }
   /** Each piece of material becomes a source of the project; the ids are what one analysis reads together. */
   async function materialSources(pid, text, kind, items) {
-    const ids = []; const fails = [];
+    const ids = []; const fails = []; let thin = '';
     if (text && text.trim().length >= 20) { const r = await call('/studio/source', { project: pid, kind: 'analyse:' + (kind || 'brief'), name: (text.trim().split('\n').map(x => x.replace(/^#+\s*/, '').trim()).filter(Boolean)[0] || 'Brief').slice(0, 80), text: text.trim(), provenance: 'pasted' }); ids.push(r.id); }
     for (const it of items || []) {
       try {
         if (it.type === 'url') { const run = (window.STKit && window.STKit.runOp) || ((l, f) => f({})); ids.push((await run('Reading the link ' + String(it.url).replace(/^https?:\/\//, '').slice(0, 60), ({ signal }) => call('/studio/source/url', { project: pid, url: it.url }, signal ? { signal } : undefined))).id); }
         else if (it.type === 'file') ids.push((await call('/studio/source', { project: pid, name: it.label, fileB64: it.b64, mime: it.mime, provenance: 'upload: ' + it.label })).id);
+        else if (it.type === 'story') { const r = await storySource(pid, it.story || {}); ids.push(r.id); if (r.thin) thin = r.thin; }
         else if (it.type === 'item') ids.push((await call('/studio/source/item', { project: pid, type: it.item, id: it.id })).id);
         else if (it.text && it.text.trim().length >= 20) ids.push((await call('/studio/source', { project: pid, kind: 'analyse:' + (it.type === 'campaign' ? 'brief' : it.type === 'note' ? 'note' : it.kind || 'upload'), name: it.label.slice(0, 80), text: it.text, provenance: it.type === 'campaign' ? 'campaign ' + it.campaign : it.type === 'note' ? 'note' : 'upload' })).id);
         else if (it.text) fails.push(it.label + ' (too short to read on its own: add it to the main text)');
       } catch (e) { fails.push(it.label + ': ' + ((e && (e.detail || e.message)) || e)); }
     }
-    return { ids, fails };
+    return { ids, fails, thin };
   }
 
   /* ------------------------------------------------------------ the project wizard */
@@ -663,6 +673,82 @@
     </section>`;
   }
 
+  /* ------------------------------------------------------------ from the news (page r61, worker p86) */
+  /* Heshan, 15 December 2026: every segment of the client's industry in one place, and a story that becomes the caption, the words
+     and the artwork. NewsDesk lists the stories (GET /studio/news: the archive and the open index together, no model call);
+     StoryDesk is the one page between a story and its drafts; DraftRun shows the run the worker carries from step to step. */
+  const dayAgo = at => at ? ago(at) + ' ago' : '';
+  function NewsDesk({ client, onStory }) {
+    const [d, setD] = useState(null); const [err, setErr] = useState(''); const [seg, setSeg] = useState(''); const [q, setQ] = useState(''); const [all, setAll] = useState(false); const [n, setN] = useState(0);
+    useEffect(() => { let live = true; setD(null); setErr(''); setSeg(''); call('/studio/news?days=7&ns=' + encodeURIComponent(client.id)).then(x => { if (live) setD(x); }).catch(e => { if (live) setErr(String((e && (e.detail || e.message)) || e)); }); return () => { live = false; }; }, [client.id, n]);
+    if (err) return /404|not_found|no such route/i.test(err) ? null : html`<section class="st-news" aria-label="From the news"><div class="st-news-head"><h3>From the news</h3></div><div class="st-news-none" role="status">The news did not load: ${err} <button class="ov-link" onClick=${() => setN(n + 1)}>Try again</button></div></section>`;
+    const items = (d && d.items) || []; const name = id => ((d.segments || []).find(s => s.id === id) || {}).name || '';
+    const needle = q.trim().toLowerCase(); const hit = items.filter(i => (!seg || i.segments.indexOf(seg) >= 0) && (!needle || (i.title + ' ' + i.outlet + ' ' + i.desc).toLowerCase().indexOf(needle) >= 0));
+    const open = all || !!seg || !!needle; const shown = hit.slice(0, open ? 60 : 4); const live = (d && d.live) || {};
+    return html`<section class="st-news" aria-label="From the news" aria-busy=${d ? undefined : 'true'}>
+      <div class="st-news-head"><div><h3>From the news</h3><span class="ov-dim">${!d ? 'Reading the news on ' + client.name + '\'s segments...' : items.length ? items.length + ' stories in ' + d.days + ' days. Choose one to make its caption, words and artwork.' : 'Nothing on ' + client.name + '\'s segments in the last ' + d.days + ' days.'}</span></div>
+        ${items.length ? html`<div class="st-news-tools"><label class="st-lib-search"><${Icon} n="search" size=${15} /><input type="search" value=${q} onInput=${e => setQ(e.target.value)} placeholder="Search the news" aria-label="Search the news" /></label>
+          <select class="st-sel" value=${seg} onChange=${e => setSeg(e.target.value)} aria-label="Segment"><option value="">Every segment</option>${(d.segments || []).map(s => html`<option key=${s.id} value=${s.id} disabled=${!s.n}>${s.name} (${s.n})</option>`)}</select></div>` : null}</div>
+      ${!d ? html`<div class="st-newsgrid" aria-hidden="true">${[0, 1, 2, 3].map(i => html`<div key=${i} class="st-newscard-skel"></div>`)}</div>` : null}
+      ${d && items.length && !hit.length ? html`<div class="st-news-none" role="status">No story matches. <button class="ov-link" onClick=${() => { setQ(''); setSeg(''); }}>Show every story</button></div>` : null}
+      ${shown.length ? html`<div class="st-newsgrid">${shown.map(i => html`<button key=${i.key} class="st-newscard" onClick=${() => onStory({ id: i.id, title: i.title, url: i.url, outlet: i.outlet, at: i.at, desc: i.desc, segments: i.segments.map(name).filter(Boolean) })}>
+        <span class="st-newscard-top"><b>${i.outlet}</b><span>${dayAgo(i.at)}${i.outlets.length > 1 ? ', ' + i.outlets.length + ' outlets' : ''}</span></span><span class="st-newscard-t">${i.title}</span>
+        <span class="st-newscard-foot"><span class="st-mini-chip">${name(i.segments[0]) || 'Industry'}</span><span class="st-newscard-go">Make a creative <${Icon} n="arrow" size=${13} /></span></span></button>`)}</div>` : null}
+      ${d && items.length ? html`<div class="st-news-foot">${!open && hit.length > shown.length ? html`<button class="btn sm ghost" onClick=${() => setAll(true)}>See all ${hit.length} stories</button>` : all && !seg && !needle ? html`<button class="btn sm ghost" onClick=${() => setAll(false)}>Show fewer</button>` : html`<span></span>`}<span class="ov-dim">${live.at ? 'Read ' + ago(live.at) + ' ago' : ''}${live.failed ? (live.at ? '; ' : '') + live.failed + ' of ' + live.asked + ' searches did not answer, so the list may be short' : ''}</span></div>` : null}
+    </section>`;
+  }
+  const STORY_ART = [['none', 'Caption and words', 'The captions and the words for each tile, on a designed layout. Add the artwork when you are happy with them.', 'text'], ['editable', 'With editable artwork', 'A new picture under live layers: every word, the logo and the colours stay editable.', 'layers'], ['finished', 'With Full AI artwork', 'The image model paints the whole piece, words and logo included. Read it closely: its words are part of the picture.', 'sparkle']];
+  /** The one page between a story and its drafts: what it says, for which campaign and channels, and how far to go at what cost. */
+  function StoryDesk({ story, client, clients, kit, busy, prov, onClient, onBack, onMake }) {
+    const camps = ((kit && kit.campaigns) || []).filter(c => c.active !== false); const [camp, setCamp] = useState(null);
+    const [chs, setChs] = useState(['facebook', 'instagram']); const [art, setArt] = useState('editable'); const [angle, setAngle] = useState('');
+    const ref = useRef(null); useEffect(() => { try { if (ref.current) ref.current.focus({ preventScroll: true }); } catch (e) {} }, []);
+    useEffect(() => { setCamp(null); }, [client.id]); useEffect(() => { if (kit && camp === null && camps.length === 1) setCamp(camps[0].id); if (kit && camp === null && !camps.length) setCamp(''); }, [kit]);
+    useEffect(() => { const h = e => { if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('#studio-root [role="alertdialog"], #studio-root [role="dialog"][aria-modal="true"]')) return; e.preventDefault(); onBack(); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onBack]);
+    const noClaude = !!(prov && prov.claude === false), noGem = !!(prov && prov.gemini === false); const ro = !canWrite(); const eff = noGem ? 'none' : art;
+    const most = K.costCeil ? ['analyse', 'direct', 'copy'].reduce((n, s) => n + K.costCeil(s), 0) : 0;
+    const why = noClaude ? 'Claude is not configured on the worker, so nothing can be written yet.' : camp === null ? 'Choose the campaign first.' : !chs.length ? 'Choose at least one channel.' : '';
+    const go = auto => onMake({ build: 'express', type: 'news_response', ns: client.id, campaignMode: camp ? 'existing' : 'standalone', campaign: camp || '', title: story.title, text: '', kind: 'article', items: [Object.assign({ type: 'story', label: story.title }, { story })].concat(angle.trim() ? [{ type: 'note', label: 'What we want from this story', text: 'What the team wants from this story: ' + angle.trim() }] : []), channels: Object.keys(CHANNELS).filter(c => chs.indexOf(c) >= 0), deliverable: 'set', analyse: true, auto: auto ? { art: eff } : undefined, kit });
+    return html`<div class="st-story" role="region" aria-label="Make a creative from this story">
+      <div class="st-wiz-top"><div><span class="st-eyebrow-n">From the news</span><h2 class="st-wiz-title" tabIndex="-1" ref=${ref}>Make a creative from this story</h2></div><button class="btn sm ghost" onClick=${onBack}><${Icon} n="back" size=${14} /> Back</button></div>
+      <div class="st-story-cols">
+        <article class="st-story-card"><span class="st-newscard-top"><b>${story.outlet || 'News'}</b><span>${dayAgo(story.at)}</span></span><h3>${story.title}</h3>${story.desc ? html`<p>${story.desc}</p>` : null}
+          ${(story.segments || []).length ? html`<div class="st-story-segs">${story.segments.slice(0, 4).map(s => html`<span key=${s} class="st-mini-chip">${s}</span>`)}</div>` : null}
+          ${/^https?:/.test(story.url || '') ? html`<a class="ov-link" href=${story.url} target="_blank" rel="noopener">Open the article</a>` : null}
+          <label class="st-story-angle"><span class="st-lbl">What do you want from this story? (optional)</span><textarea class="st-ta" rows="3" value=${angle} disabled=${ro} onInput=${e => setAngle(e.target.value)} placeholder="e.g. regional jobs, or answer the claim about tax"></textarea></label></article>
+        <div class="st-story-set">
+          <div><label class="st-lbl" for="st-story-client">Client</label><select id="st-story-client" class="st-sel" value=${client.id} onChange=${e => onClient(e.target.value)}>${clients.map(c => html`<option key=${c.id} value=${c.id}>${c.name}${c.test ? ' (test)' : ''}</option>`)}</select></div>
+          <div><span class="st-lbl" id="st-story-c">Campaign</span>${!kit ? html`<div class="ov-dim">Reading ${client.name}'s brand...</div>` : html`<div class="st-camps" role="radiogroup" aria-labelledby="st-story-c">${camps.map(c => html`<button key=${c.id} role="radio" aria-checked=${camp === c.id} class=${'st-camp' + (camp === c.id ? ' on' : '')} onClick=${() => setCamp(c.id)}><b>${c.name}</b></button>`)}<button role="radio" aria-checked=${camp === ''} class=${'st-camp' + (camp === '' ? ' on' : '')} onClick=${() => setCamp('')}><b>No campaign</b></button></div>`}</div>
+          <div><span class="st-lbl">Channels</span><div class="st-seg">${Object.keys(CHANNELS).map(k => html`<button key=${k} class=${'st-segbtn' + (chs.indexOf(k) >= 0 ? ' on' : '')} aria-pressed=${chs.indexOf(k) >= 0} onClick=${() => setChs(chs.indexOf(k) >= 0 ? chs.filter(x => x !== k) : chs.concat([k]))}>${CHANNELS[k].label}</button>`)}</div></div>
+          <div><span class="st-lbl" id="st-story-a">What to make</span><div class="st-story-arts" role="radiogroup" aria-labelledby="st-story-a">${STORY_ART.map(([k, l, tx, ic]) => html`<button key=${k} role="radio" data-art=${k} aria-checked=${eff === k} disabled=${k !== 'none' && noGem} class=${'st-story-art' + (eff === k ? ' on' : '')} onClick=${() => setArt(k)}><span class="st-type-ic"><${Icon} n=${ic} size=${17} /></span><span><b>${l}</b><span>${k !== 'none' && noGem ? 'Images are not configured on the worker.' : tx}</span></span></button>`)}</div></div>
+        </div>
+      </div>
+      ${ro ? html`<div class="st-stepbar"><div><b>This key is read-only</b><span class="ov-dim">A full key is needed to make a creative. Nothing here changes anything.</span></div></div>` : html`<div class="st-stepbar sticky"><div><b>${why || 'Axiom reads the story, plans the answer and writes the drafts'}</b><span class="ov-dim st-story-cost">${'About 3 model calls' + (most ? ' (at most ' + most + ' with retries)' : '') + (eff === 'none' ? '' : ' and ' + chs.length + ' image' + (chs.length === 1 ? '' : 's')) + '. Nothing is approved or published for you.'}</span></div>
+        <div class="st-stepbar-acts"><button class="btn sm ghost" disabled=${!!busy || !!why} title="Read the story, then confirm the plan and choose the direction yourself" onClick=${() => go(false)}>Step by step</button><button class="btn sm st-story-go" disabled=${!!busy || !!why} title=${why} onClick=${() => go(true)}><${Icon} n="sparkle" size=${14} /> Make the drafts</button></div></div>`}
+    </div>`;
+  }
+  /** Where a first-drafts run stands, from the worker's jobs and its own mark on the brief: null when there is none to show. */
+  function draftRun(p, now) {
+    const js = ((p && p.jobs) || []).filter(j => j.input && j.input.auto).sort((a, b) => (a.created || 0) - (b.created || 0)); const last = js[js.length - 1]; if (!last) return null; const A = (p.brief || {}).auto || {};
+    if (A.state === 'done' || A.state === 'stopped') return null;
+    if (last.state === 'cancelled') return null;
+    if (last.state === 'failed') return { state: 'failed', job: last };
+    // between two steps the next job is a moment away; a run that has gone quiet is not shown as running
+    if (last.state === 'done' && (now || Date.now()) - (last.updated || 0) > 90000) return null;
+    return { state: 'running', job: last };
+  }
+  function DraftRun({ p, run, now, onRetry, onCancel, onLeave }) {
+    const order = ['analyse', 'direct', 'copy']; const art = ((run.job.input || {}).auto || {}).art; const at = order.indexOf(run.job.stage) + (run.job.state === 'done' ? 1 : 0);
+    const steps = [['Reading the story', 'what happened, who said it, and whether it needs an answer'], ['Choosing the angle', 'the plan Axiom recommends, then three directions'], ['Writing the captions and the words', (p.brief.channels || []).map(chanLabel).join(', ')]].concat(art && art !== 'none' ? [[art === 'finished' ? 'Painting the artwork' : 'Making the pictures', 'on the canvas, as each one lands']] : []);
+    const V = S && S.job ? S.job(run.job, now) : null; const sec = V ? Math.round(V.elapsed) : 0;
+    return html`<section class="st-proc st-drafts" role="status" aria-live="polite" aria-label="First drafts"><div class="st-proc-head"><span class="st-proc-orb" aria-hidden="true">${run.state === 'failed' ? html`<${Icon} n="alert" size=${18} />` : html`<span class="st-proc-spin"></span>`}</span><div><h3>${run.state === 'failed' ? 'The drafts stopped part way' : 'Making your first drafts'}</h3><span class="ov-dim">${run.state === 'failed' ? String(run.job.error || 'The step failed').slice(0, 220) : 'This usually takes a few minutes. You can close the tab: the worker carries on, and the drafts will be here.'}</span></div></div>
+      <ol class="st-proc-list">${steps.map(([l, d], i) => { const st = i < at ? 'done' : i === at ? (run.state === 'failed' ? 'bad' : 'now') : 'wait'; return html`<li key=${l} class=${'st-proc-item ' + st} style=${{ '--i': i }}><span class="st-proc-dot" aria-hidden="true">${st === 'done' ? html`<${Icon} n="check" size=${12} />` : st === 'bad' ? html`<${Icon} n="x" size=${12} />` : ''}</span><span>${l} <span class="ov-dim">${st === 'now' && V && run.job.state === 'running' ? (V.phaseText || d) + (sec ? ', ' + sec + ' s' : '') : d}</span></span></li>`; })}</ol>
+      <div class="st-drafts-acts">${run.state === 'failed' ? html`<button class="btn sm" onClick=${() => onRetry(run.job)}>Try this step again</button><button class="btn sm ghost" onClick=${onLeave}>Carry on by hand</button>` : html`<button class="btn sm ghost" onClick=${() => onCancel(run.job.id)}>Stop here</button>`}</div></section>`;
+  }
+  /** A run that stopped for a person: the reason, above the step it needs, until the work has moved on. */
+  function autoStop(p) { const A = (p && p.brief && p.brief.auto) || {}; if (A.state !== 'stopped') return null; const made = (p.assets || []).length; if (A.step === 'design' ? (p.assets || []).some(a => { const v = K.current(a); return v && v.image && v.image.key; }) : made || (p.directions || []).some(d => d.chosen)) return null; return A; }
+  function AutoStop({ a, onGo, at }) { return html`<div class="st-autostop" role="status"><${Icon} n="alert" size=${16} /><div><b>The drafts stopped for your decision.</b> <span>${a.why}</span></div>${at !== a.step ? html`<button class="btn sm ghost" onClick=${() => onGo(a.step)}>Show me</button>` : null}</div>`; }
+
   /* ------------------------------------------------------------ the project context, beside the early steps */
   function ContextPanel({ p, client, kit, wf }) {
     const b = p.brief || {}; const i0 = b.intel || {}; const sel = i0.selected || {}; const camp = ((kit && kit.campaigns) || []).find(c => c.id === p.campaign);
@@ -683,5 +769,5 @@
     </aside>`;
   }
 
-  window.STFlow = { Wizard, BriefWorkspace, ObjectivesStep, StrategyStep, DirectionsBoard, CopyStart, StaleCopy, ProductionModes, ProcessingCard, LockedStage, ImpactDialog, ContextPanel, MaterialComposer, materialSources, STEP_WORD, STEP_LABEL, TYPES, TYPE_CHANNELS };
+  window.STFlow = { Wizard, BriefWorkspace, ObjectivesStep, StrategyStep, DirectionsBoard, CopyStart, StaleCopy, ProductionModes, ProcessingCard, LockedStage, ImpactDialog, ContextPanel, NewsDesk, StoryDesk, DraftRun, draftRun, AutoStop, autoStop, MaterialComposer, materialSources, STEP_WORD, STEP_LABEL, TYPES, TYPE_CHANNELS };
 })();

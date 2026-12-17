@@ -14384,7 +14384,7 @@ async function briefCron(env) {
 // ==============================================================================
 // S20: a locked layer may change only these without an explicit unlock: its name in the layers list (what the artwork shows is not touched)
 const ST_LOCK_FREE = ['name', 'renamed', 'locked'];
-const AXIOM_BUILD = '2026-12-15.studio-p85';
+const AXIOM_BUILD = '2026-12-16.studio-p86';
 // the source revision this module was uploaded from: tools/deploy-worker.sh writes the git revision here in the copy it uploads
 // (the file in the repository always says 'dev'). Reported on the key-gated status routes only.
 const AXIOM_REV = 'dev';
@@ -17186,12 +17186,158 @@ async function stKitStage(env, job, p, log) {
   return { texts: out.map(x => x.id), model: r.model };
 }
 function stTextRow(r) { return { id: r.id, kind: r.kind, label: ST_TEXT_KINDS[r.kind] || r.kind, title: r.title, body: r.body, trace: pjs(r.trace, {}), checks: pjs(r.checks, []), status: r.status, revision: r.revision, who: r.who, created: r.created, updated: r.updated }; }
+/* -- p86: every segment of a client's world ------------------------------------------------------------------------
+ * CLIENT_ISSUES (further down) is what the Den, the Sentinel and the narratives file under: four tight issues for MCA, each with
+ * counts and baselines behind it. It is not touched here. This is the wider map a creative team reads: every part of the industry
+ * a story can come from, for the Newsroom's MCA view and the Studio's "From the news". Nothing is filed, counted or judged by it,
+ * and no model is called. Each segment: what it is called, the search the open index is asked, `rx` (names the segment by itself)
+ * and `near` (names it only in a text that is about mining: "safety", "jobs", "exports"). A client with no map here reads its
+ * own CLIENT_ISSUES instead, so one client's segments are never another's. */
+const SEG_MINING = /\b(?:mines?|mining|minesites?|miners?|minerals?|ore|quarr(?:y|ies)|smelters?|collier(?:y|ies)|resources (?:sector|industry|minister|compan(?:y|ies)|projects?|giant)|bhp|rio tinto|fortescue|glencore|whitehaven|yancoal|newmont|south32|anglo american|northern star|evolution mining|pilbara|bowen basin|goldfields|olympic dam|mount isa|kalgoorlie)\b/i;
+// what only sounds like mining: taken out of the text before it is read
+const SEG_NOT = /\b(?:bitcoin|crypto(?:currency)?|ether(?:eum)?|data|text|asteroid|process|opinion|helium)[- ]min(?:ing|ers?|es?)\b|\bminecraft\b|\bgold (?:coast|medal(?:l?ists?|s)?|logies?|class|card|cup|plated?|standard|star)\b|\b(?:mineral water|sunscreens?|land ?mines?|mine clearing|mine clearance|sea mines?|(?:friend|fan|favou?rite)s? of mine|bronze medal|canar(?:y|ies) in (?:the|a) coal ?mines?)\b/gi;
+// seen on the live index, 16 December 2026: a mine disaster in India, a mine in Pakistan and a run of small-company share tips
+// ("... (ASX:ABC): what the assays show") filled the list. A story set abroad counts only when it also names Australia, and a share
+// tip only where it is about policy, people or approvals, which is what a public-affairs team would make something from
+const SEG_ABROAD = /\b(?:india(?:n|'s)?|bengal|jharkhand|asansol|pakistan|balochistan|china(?:'s)?|chinese|indonesian?|philippines?|congo(?:lese)?|drc|zambian?|ghana(?:ian)?|nigerian?|tanzanian?|zimbabwe(?:an)?|south africa(?:n)?|namibian?|mali(?:an)?|guinea|chile(?:an)?|peru(?:vian)?|argentin(?:a|e|ian)|brazil(?:ian)?|bolivian?|mexic(?:o|an)|colombian?|canad(?:a|ian)|quebec|ontario|nevada|arizona|wyoming|utah|alaska|kazakh(?:stan)?|mongolian?|turkey|turkish|serbian?|ukrain(?:e|ian)|russian?|united states|u\.?s\.? (?:mine|coal|copper|steel)|american|uk|british|wales|scotland|finland|sweden|greenland|myanmar|vietnam(?:ese)?|thai(?:land)?|laos|fiji|new zealand|malawi|mozambique|egypt(?:ian)?|kibali|kazatomprom|africa|carolina|texas|idaho|chinakuri|belfast)\b/i;
+const SEG_HOME = /\baustrali|\bqueensland|\bnsw\b|new south wales|\bvictorian?\b|\btasmania|northern territory|\bwa\b|\bqld\b|\bpilbara\b|kalgoorlie|goldfields|bowen basin|hunter|illawarra|whyalla|gladstone|mackay|\bperth\b|\bbrisbane\b|\badelaide\b|\bdarwin\b|\bsydney\b|\bmelbourne\b|\bcanberra\b|olympic dam|mount isa|broken hill|albanese|\baukus\b|\bquad\b|minerals council/i;
+const SEG_TIP = /\((?:asx|tsxv?|nyse|nasdaq|lse|otc)\s?:|\basx ?: ?[a-z0-9]{3}\b|\b(?:drill(?:ing)?|infill|assays?|intercepts?|high-grade|g\/t)\b.*\b(?:results?|program(?:me)?|holes?|assays?|project|prospect|hits?|returns?)\b|penny stock|stocks? to (?:buy|watch)|shares? (?:jump|soar|rocket|slump|rise|fall|move|sink|surge|price target)|price target|brokers? (?:say|tip|rate)|private placement|should you buy|stock price|quote (?:&|and) history|balance sheet|\b(?:mining )?stocks? (?:this week|today)|bull case|\bstock\?/i;
+/** A company's notice to the exchange or a share-price piece: never a client's news, whatever segment its words touch. */
+const SEG_SHARES = /\btrading halt\b|\bcessation of\b|\b(?:unquoted |listed )?options? (?:expir|alert|exercis)|\bwhale alert\b|\(tsx|\btsx composite\b|\bbull case\b|\bmoves? today\b|\bscreener\b|\bstock (?:price|forecast|quote)\b|^what (?:comes|is|are|does|did|do)\b.*\((?:asx|nyse|lse)\b/i;
+const SEG_TIP_OK = ['ftc', 'tax', 'ir', 'safety', 'approvals', 'firstnations', 'jobs', 'policy', 'mentions'];
+const CLIENT_SEGMENTS = {
+  mca: [
+    { id: 'ftc', name: 'Fuel tax credits', q: '("fuel tax credits" OR "diesel rebate" OR "fuel excise" OR "fuel tax credit") Australia', rx: /fuel tax|diesel (?:fuel )?rebate|fuel excise|excise credit|off-?road diesel|diesel subsid|hands off our fuel/i },
+    { id: 'tax', name: 'Tax and royalties', q: '("mining royalties" OR "coal royalties" OR "mining tax" OR "super profits tax" OR "royalty") mining Australia', rx: /mining (?:tax|royalt)|(?:coal|iron ore|gold|mineral|mining) royalt|super ?profits? tax|resource rent tax|minerals? tax/i, near: /\broyalt(?:y|ies)\b|\btax(?:es|ation)?\b/i },
+    { id: 'critical', name: 'Critical minerals', q: '("critical minerals" OR "rare earths") Australia', rx: /critical minerals?|rare earths?|\bgallium\b|\bantimony\b|\bgermanium\b/i, near: /strategic reserve|tungsten|vanadium|graphite|cobalt|titanium|mineral sands|zircon/i },
+    { id: 'battery', name: 'Lithium and nickel', q: '("lithium mine" OR spodumene OR "nickel mine" OR "nickel industry" OR "lithium refinery") Australia', rx: /lithium (?:mine|miner|mining|project|producer|refiner|hydroxide|explorer|giant)|spodumene|nickel (?:mine|miner|mining|industry|project|refiner|smelter)/i, near: /\blithium\b|\bnickel\b|battery (?:metals?|minerals?|materials?)/i },
+    { id: 'gold', name: 'Gold', q: '("gold mine" OR "gold miner" OR "gold mining") Australia', rx: /gold (?:mine|miner|mining|producer|project|royalt|explorer)/i, near: /\bgold\b|\bbullion\b/i },
+    { id: 'copper', name: 'Copper, zinc and base metals', q: '("copper mine" OR "copper smelter" OR "zinc mine" OR "Olympic Dam" OR "Mount Isa") Australia', rx: /(?:copper|zinc|lead|silver) (?:mine|miner|mining|project|smelter|refinery|producer)|olympic dam|mount isa mines/i, near: /\bcopper\b|\bzinc\b|\bsilver\b|base metals?/i },
+    { id: 'iron', name: 'Iron ore and steel', q: '("iron ore" OR "green iron" OR steelworks) Australia', rx: /iron ore|green (?:iron|steel)|simandou|steelworks/i, near: /\bsteel\b/i },
+    { id: 'coal', name: 'Coal', q: '("coal mine" OR "coal mining" OR "metallurgical coal" OR "coal industry") Australia', rx: /coal ?(?:mine|miner|mining|export|industry|seam|project|port|price|worker|region)|(?:metallurgical|coking|thermal|steelmaking) coal/i, near: /\bcoal\b/i },
+    { id: 'uranium', name: 'Uranium and nuclear', q: '(uranium OR "nuclear energy" OR "nuclear power") Australia', rx: /\buranium\b|nuclear (?:power|energy|fuel|ban|plant|reactor|industry)/i },
+    { id: 'aluminium', name: 'Bauxite, alumina and aluminium', q: '(bauxite OR "alumina refinery" OR "aluminium smelter" OR Alcoa) Australia', rx: /\bbauxite\b|\balumina\b|alumini?um (?:smelter|refiner|industry|producer|tariff)|\balcoa\b|tomago/i },
+    { id: 'mets', name: 'Equipment, technology and services', q: '("mining technology" OR "mining equipment" OR "mining automation" OR "autonomous trucks" OR "mining services") Australia', rx: /mining (?:equipment|technology|services|automation|software|innovation)|autonomous (?:haul|truck|mine|drill)|haul trucks?/i, near: /automat(?:ion|ed)|autonomous|robot|electric (?:truck|fleet)|artificial intelligence|\bAI\b|drones?|innovation/i },
+    { id: 'jobs', name: 'Jobs and skills', q: '("mining jobs" OR "mining workforce" OR "mining workers" OR "mining apprentices" OR FIFO) Australia', rx: /mining (?:jobs?|workforce|apprentic|careers?|skills|graduates?)|women in mining|\bfifo\b|fly-in,? fly-out/i, near: /\bjobs?\b|workforce|apprentic|trainee|skills|recruit|redundanc|job cuts|engineers?/i },
+    { id: 'ir', name: 'Workplace relations', q: '("same job same pay" OR "mining union" OR "mine workers" OR "industrial action") (mine OR mining) Australia', rx: /same job,? same pay|multi-?employer bargaining/i, near: /industrial (?:action|relations)|protected action|stoppage|\bfwc\b|\bunions?\b|enterprise (?:agreement|bargaining)|labour hire|strike action|(?:go|going|went) on strike|\bwages?\b|fair work/i },
+    { id: 'safety', name: 'Safety and health', q: '("mine safety" OR "mine accident" OR "black lung" OR "mine rescue" OR "mine worker") Australia', rx: /mine (?:safety|collapse|rescue|accident|explosion|disaster|death)|black lung|silicosis/i, near: /\bsafety\b|\bkilled\b|fatalit|\binjur|inquest|rock ?fall|human health|mental health|\bdust\b/i },
+    { id: 'approvals', name: 'Approvals and environment', q: '("mine approval" OR "EPBC" OR "nature positive" OR "mine rehabilitation" OR "mine expansion") Australia', rx: /\bepbc\b|nature positive|environmental approvals?|mine (?:approval|rehabilitation|closure|expansion|extension)|mining (?:approval|lease|licen[cs]e)/i, near: /environment|approv(?:al|ed|es)|rehabilitat|biodivers|tailings|planning (?:commission|panel)|\b(?:rejected|refused|knocked back|blocked)\b|land and environment court|red tape|green tape/i },
+    { id: 'water', name: 'Water', q: '(mine OR mining) (groundwater OR "water licence" OR aquifer OR "water use") Australia', near: /\bwater\b|groundwater|aquifer|\bcreek\b/i },
+    { id: 'climate', name: 'Climate and energy', q: '("safeguard mechanism" OR "mine methane" OR "mining emissions" OR "mining decarbonisation") Australia', rx: /safeguard mechanism|coal mine methane|fugitive (?:emissions|methane)/i, near: /emissions?|net zero|\bclimate\b|renewables?|decarboni|electricity|power (?:price|bill|station)|energy (?:price|cost|security)|methane|solar|wind farm|clean energy/i },
+    { id: 'firstnations', name: 'First Nations partnerships', q: '("traditional owners" OR "native title" OR "cultural heritage") (mine OR mining) Australia', rx: /juukan/i, near: /traditional owners?|native title|aboriginal|indigenous|first nations|cultural heritage|land council|torres strait/i },
+    { id: 'regions', name: 'Regional communities', q: '("mining town" OR "mining region" OR "mining community" OR "mine site") (council OR community OR town) Australia', rx: /mining (?:towns?|communit|regions?)/i, near: /\bregional\b|communit(?:y|ies)|\btowns?\b|\bcouncil\b|housing|local (?:business|suppliers?|jobs?)|royalties for regions/i },
+    { id: 'investment', name: 'Investment and projects', q: '("mining investment" OR "mining project" OR "mining giant" OR "final investment decision") mine Australia', rx: /mining (?:investment|projects?|deal|boom|giant|merger)/i, near: /invest(?:ment|ors?)|takeover|merger|acquisition|profit|dividend|\basx\b|exploration|drilling|expansion|restart|shares?/i },
+    { id: 'trade', name: 'Trade and exports', q: '("resources exports" OR "iron ore exports" OR "coal exports" OR "minerals exports") Australia', rx: /(?:resources?|minerals?|commodit(?:y|ies)|mining) exports?|resources and energy quarterly/i, near: /\bexports?\b|tariffs?|\btrade\b|supply chains?|\bchina\b|\bjapan\b|\bindia\b|\bkorea\b/i },
+    { id: 'policy', name: 'Government and policy', q: '("resources minister" OR "mining industry") Australia', rx: /resources (?:minister|policy)|mining (?:policy|laws?|bill|reforms?)/i, near: /\bminister\b|treasurer|\bbudget\b|parliament|\bsenat(?:e|ors?)\b|election|premier|\bcoalition\b|\blabor\b|\bgreens\b|government/i },
+    { id: 'mentions', name: 'MCA in the news', q: '"Minerals Council of Australia" OR "Minerals Council"', rx: /minerals council|\bmca (?:ceo|chief|chair|says|calls|warns|welcomes)\b/i },
+  ],
+};
+/** The segments of a client: its own map, or its issues when it has none. */
+function segsOf(ns) {
+  const own = CLIENT_SEGMENTS[axNsBase(ns)]; if (own) return own;
+  return CLIENT_ISSUES.filter(ci => ci.ns === axNsBase(ns)).map(ci => ({ id: ci.id, name: ci.label, rx: ci.wide || ci.rx, q: (ci.q || []).slice(0, 4).map(x => '"' + x + '"').join(' OR ') + ' Australia', issue: true }));
+}
+/** The segments a text belongs to; a story about mining that names none of them is still the client's ("industry"). */
+function segTag(segs, text) {
+  const issue = segs.length && segs[0].issue; const t = issue ? String(text || '') : String(text || '').replace(SEG_NOT, ' '); const mining = !issue && SEG_MINING.test(t);
+  if (!issue && SEG_ABROAD.test(t) && !SEG_HOME.test(t)) return [];
+  if (!issue && SEG_SHARES.test(t)) return [];
+  const out = segs.filter(x => (x.rx && x.rx.test(t)) || (mining && x.near && x.near.test(t))).map(x => x.id);
+  if (!issue && SEG_TIP.test(t)) return out.filter(x => SEG_TIP_OK.indexOf(x) >= 0);
+  return out.length ? out : mining ? ['industry'] : [];
+}
+const SEG_FRESH_MS = 30 * 60000, SEG_KEEP_S = 12 * 3600;
+const SEG_DAYS = 7;
+/** One segment's stories from the open news index, the last week's; null when the index does not answer. */
+async function segFetch(seg) {
+  try {
+    const r = await cfetch('https://news.google.com/rss/search?q=' + encodeURIComponent(seg.q + ' when:' + SEG_DAYS + 'd') + '&hl=en-AU&gl=AU&ceid=AU:en', { headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml,application/xml,text/xml,*/*' }, signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined });
+    if (!r.ok) return null;
+    return parseFeedXml(await r.text()).slice(0, 40).map(it => { const m = it.title.match(/\s[-\u2013\u2014]\s([^\u2013\u2014]{2,60}?)$/); const title = (m ? it.title.slice(0, m.index).trim() : it.title).replace(/\s[-\u2013\u2014|]\s(?:ABC News(?: & Headlines)?|SBS News|Australian Mining)$/i, ''); return { title: stStr(title, 220), url: it.link || '', outlet: m ? m[1].trim() : 'Google News', at: Date.parse(it.date || '') || 0, desc: '' }; }).filter(i => i.url && i.at);
+  } catch (e) { return null; }
+}
+/** Every segment of a client from the index, kept in KV as one entry: asked again after half an hour (five minutes when some of it
+ *  did not answer), and what was kept is what is shown for a segment that does not answer. */
+async function segLive(env, ns, segs) {
+  const ck = 'segnews_' + axNsBase(ns); let had = null; try { had = JSON.parse(await kvGet(env.AXIOM_KV, ck) || 'null'); } catch (e) { had = null; }
+  const ask = segs.filter(x => x.q); const now = Date.now();
+  const out = (rec, failed) => ({ items: ask.flatMap(x => (rec.by[x.id] || [])), at: rec.read || 0, failed, asked: ask.length });
+  if (had && had.by && now - had.at < (had.failed ? 5 * 60000 : SEG_FRESH_MS)) return out(had, had.failed || 0);
+  const by = {}; let failed = 0; const todo = ask.slice(); const old = (had && had.by) || {};
+  await Promise.all([0, 1, 2, 3, 4, 5].map(async () => { while (todo.length) { const sg = todo.shift(); const got = await segFetch(sg); if (got) by[sg.id] = got; else { failed++; by[sg.id] = old[sg.id] || []; } } }));
+  const rec = { at: now, read: failed === ask.length ? (had && had.read) || 0 : now, failed, by }; await kvPut(env.AXIOM_KV, ck, JSON.stringify(rec), SEG_KEEP_S); return out(rec, failed);
+}
+/** The first words of a story under its headline: not the headline again, and never cut inside a word. */
+function segLead(title, lead) {
+  let t = String(lead || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); const h = String(title || '').replace(/\s+/g, ' ').trim(); if (h && t.toLowerCase().indexOf(h.toLowerCase()) === 0) t = t.slice(h.length).replace(/^[\s.:,-]+/, '');
+  if (t.length <= 240) return t; t = t.slice(0, 240); return t.slice(0, Math.max(120, t.lastIndexOf(' '))).replace(/[\s,;:.-]+$/, '') + '...';
+}
+/** What the archive holds on a client's segments in the last days: [{id, title, url, outlet, at, desc, segments}], newest first. */
+async function segArchive(env, ns, segs, days, limit) {
+  const issueIds = CLIENT_ISSUES.filter(ci => ci.ns === axNsBase(ns)).map(ci => ci.id); let rows = [];
+  try { rows = (await env.MIND_DB.prepare("SELECT id,title,url,src,ts,meta,substr(COALESCE(body,''),1,400) AS lead FROM arc_items WHERE kind='news' AND ts>? ORDER BY ts DESC LIMIT ?").bind(Date.now() - days * 864e5, limit || 1500).all()).results || []; } catch (e) { rows = []; }
+  return rows.map(r => { const m = pjs(r.meta, {}); const segments = segTag(segs, r.title + '. ' + r.lead); const issues = (m.issues || []).filter(i => issueIds.indexOf(i) >= 0);
+    // a row the collector filed under one of the client's issues is the client's whatever the segment map makes of it
+    if (!segments.length && issues.length) segments.push(...(segs.some(x => x.id === issues[0]) ? issues.filter(i => segs.some(x => x.id === i)) : ['industry']));
+    return { id: r.id, title: stStr(r.title, 220), url: r.url || '', outlet: m.outlet || r.src || '', at: r.ts, desc: segLead(r.title, r.lead), segments, issues }; }).filter(r => r.segments.length);
+}
+/** GET /studio/news: everything on a client's segments, from the archive and the open index, each story once. No model call. */
+async function stNews(env, ns, q) {
+  ns = relNs(ns); const days = Math.max(1, Math.min(SEG_DAYS, parseInt(q.days, 10) || SEG_DAYS)); const segs = segsOf(ns); if (!segs.length) return { ok: true, ns, days, segments: [], items: [], live: { at: 0, failed: 0, asked: 0 } };
+  const [arc, live] = await Promise.all([segArchive(env, ns, segs, days), segLive(env, ns, segs)]);
+  const key = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 80); const by = new Map(); const since = Date.now() - days * 864e5;
+  // the archive first: its row has the article's text and the publisher's own address, so it is the one kept when both have the story
+  arc.concat(live.items.map(x => Object.assign({ id: 0 }, x, { segments: segTag(segs, x.title) })).filter(x => x.segments.length && x.at >= since)).forEach(x => {
+    const k = key(x.title); if (k.length < 8) return; const had = by.get(k);
+    if (!had) { by.set(k, { key: k, id: x.id, title: x.title, url: x.url, outlet: x.outlet, outlets: [x.outlet], at: x.at, desc: x.desc || '', segments: x.segments.slice(), tone: enrichItem({ title: x.title, desc: x.desc }).tone }); return; }
+    if (had.outlets.map(o => o.toLowerCase()).indexOf(String(x.outlet).toLowerCase()) < 0) had.outlets.push(x.outlet); x.segments.forEach(g => { if (had.segments.indexOf(g) < 0) had.segments.push(g); });
+  });
+  const items = Array.from(by.values()).sort((a, b) => b.at - a.at).slice(0, 240); const n = {}; items.forEach(i => i.segments.forEach(g => { n[g] = (n[g] || 0) + 1; }));
+  const list = segs.map(x => ({ id: x.id, name: x.name, n: n[x.id] || 0 })); if (n.industry) list.push({ id: 'industry', name: 'Industry, other', n: n.industry });
+  return { ok: true, ns, days, segments: list, items, live: { at: live.at, failed: live.failed, asked: live.asked } };
+}
+/* -- p86: from a story to first drafts in one press -------------------------------------------------------------------
+ * A person who starts from a story says once, on the button and with its cost, what they want: the words, and the artwork or not.
+ * That answer travels on the job itself (input.auto), so only a run started that way goes on by itself: the reading, then the plan
+ * Axiom recommends, then three directions with the first taken, then the words, then the artwork in the mode asked for. It is
+ * the Express build's own steps through the Express build's own gates - nothing is skipped, nothing is approved for anyone - and it
+ * stops, with the reason and the step to open, wherever a rule wants a person: a campaign to choose, a recommendation not to
+ * respond, a production that cannot run. A job a person queues themself carries no such answer and ends where it always did. */
+const ST_AUTO_ARTS = ['none', 'editable', 'finished'];
+function stAutoOf(input) { const a = input && input.auto; return a && typeof a === 'object' ? { art: ST_AUTO_ARTS.indexOf(a.art) >= 0 ? a.art : 'none', size: /^(1K|2K|4K)$/.test(String(a.size || '')) ? a.size : undefined } : null; }
+async function stAutoNext(env, job) {
+  const au = stAutoOf(job.input); if (!au || ['analyse', 'direct', 'copy'].indexOf(job.stage) < 0) return;
+  const who = job.who || 'studio'; const mark = (state, step, why) => stBriefPatch(env, job.project, b => { b.auto = { state, step, why: stStr(why, 400), art: au.art, by: stStr(who, 40), at: Date.now() }; });
+  const stop = async (step, why) => { await mark('stopped', step, why); await stEvent(env, job.project, 'workflow', { step, auto: 'stopped', text: 'First drafts stopped for a decision: ' + stStr(why, 300) }, who); };
+  const p = await stProject(env, job.project); if (!p || !stWfExpress(p)) return; const b = p.brief || {};
+  const next = async (stage, input, step) => { const r = await stJobCreate(env, { project: p.id, stage, input: Object.assign({}, input, { auto: au }), idem: 'auto:' + stage + ':' + job.id, pid: job.pid }, who); if (r.error) return stop(step, r.detail || r.error); return mark('on', stage, ''); };
+  try {
+    if (job.stage === 'analyse') {
+      const r = await stWfConfirm(env, p, { step: 'plan' }, who); if (r.error) return stop('brief', r.error === 'use_decision' ? 'Axiom recommends not responding to this story. Choose a way to respond in the plan below, or record that you are leaving it.' : r.error === 'campaign_required' ? 'Axiom needs to know which campaign this belongs to. Choose it below, then confirm the plan.' : r.detail || r.error);
+      await stEvent(env, p.id, 'workflow', { step: 'plan', auto: 'on', text: 'The plan was taken as Axiom recommended it, because ' + stStr(who, 40) + ' asked for first drafts from the story. It can be changed at any time.' }, who);
+      return next('direct', { n: 3, channels: b.channels || [] }, 'directions');
+    }
+    if (job.stage === 'direct') {
+      const g = await stGet(env, p.id); if ((g.assets || []).length || (g.directions || []).some(d => d.chosen)) return mark('done', 'direct', '');   // a person went on by hand meanwhile: their choice stands
+      const made = (g.directions || []).filter(d => !d.archived && (!d.basis || stWfItemCurrent(p, d, d.basis))); const d = made[0]; if (!d) return stop('directions', 'No direction came back to write from: ask for directions again.');
+      await env.MIND_DB.prepare('UPDATE studio_directions SET chosen=1 WHERE id=? AND project=?').bind(d.id, p.id).run(); await stBump(env, p.id);
+      await stEvent(env, p.id, 'direction', { direction: d.id, auto: 'on', text: 'First draft written from "' + stStr(d.title, 80) + '", the first of ' + made.length + ' directions; the others stay on the board to choose instead. Not recorded as anyone\'s preference.' }, who);
+      return next('copy', { channels: b.channels || [], deliverable: b.deliverable || 'set', formats: b.formats || {} }, 'copy');
+    }
+    if (au.art !== 'none' && b.deliverable !== 'copy') {
+      const r = await stProduction(env, p, { mode: au.art, size: au.size, __pid: job.pid }, who);
+      if (r.error || (!r.done.length && r.skipped.length)) return stop('design', 'The words are written. The artwork was not started: ' + (r.detail || r.skipped.map(x => x.title + ' (' + x.why + ')').join('; ')));
+    }
+    await mark('done', 'copy', ''); await stEvent(env, p.id, 'workflow', { step: 'copy', auto: 'done', text: 'First drafts are ready: the captions and the words on the tile' + (au.art === 'none' || b.deliverable === 'copy' ? '' : ', with the artwork queued as ' + (au.art === 'finished' ? 'Full AI creative' : 'editable creative')) + '. Nothing is approved.' }, who);
+  } catch (e) { await stop(job.stage === 'analyse' ? 'brief' : job.stage === 'direct' ? 'directions' : 'design', String((e && e.message) || e).slice(0, 200)); }
+}
 /** The Axiom items a brief can start from: the client's live alerts, its narratives, and today's news on its issues. */
 async function stIntakeFeed(env, ns) {
   ns = relNs(ns); const db = env.MIND_DB; const issueIds = CLIENT_ISSUES.filter(ci => ci.ns === ns).map(ci => ci.id); const out = { ok: true, ns, alerts: [], narratives: [], news: [], brief: null };
   try { out.alerts = ((await db.prepare('SELECT id,label,issue,ratio,detected_ts,acked_ts FROM arc_alerts WHERE ns=? AND detected_ts>? ORDER BY detected_ts DESC LIMIT 6').bind(ns, Date.now() - 7 * 864e5).all()).results || []).map(r => ({ id: r.id, label: r.label, issue: r.issue, ratio: Math.round((r.ratio || 0) * 10) / 10, at: r.detected_ts, acked: !!r.acked_ts })); } catch (e) {}
   try { const rows = (await db.prepare("SELECT id,label,claim,issues,ns,status,n,last_ts FROM narratives WHERE COALESCE(label,'')<>'' AND COALESCE(status,'')<>'broad' AND COALESCE(scope,'')<>'off' AND COALESCE(muted,0)=0 AND last_ts>? ORDER BY last_ts DESC LIMIT 80").bind(Date.now() - 4 * 864e5).all()).results || []; out.narratives = rows.filter(r => r.ns === ns || pjs(r.issues, []).some(i => issueIds.indexOf(i) >= 0)).slice(0, 6).map(r => ({ id: r.id, label: r.label, claim: stStr(r.claim, 200), status: r.status, rows: r.n, at: r.last_ts })); } catch (e) {}
-  try { const rows = (await db.prepare("SELECT id,title,url,src,ts,meta FROM arc_items WHERE kind='news' AND ts>? ORDER BY ts DESC LIMIT 400").bind(Date.now() - 2 * 864e5).all()).results || []; out.news = rows.filter(r => { const m = pjs(r.meta, {}); return (m.issues || []).some(i => issueIds.indexOf(i) >= 0); }).slice(0, 10).map(r => { const m = pjs(r.meta, {}); return { id: r.id, title: stStr(r.title, 200), url: r.url, outlet: m.outlet || r.src || '', at: r.ts, issues: (m.issues || []).filter(i => issueIds.indexOf(i) >= 0) }; }); } catch (e) {}
+  // p86: on any of the client's segments, not only the four issues the Den files under
+  try { out.news = (await segArchive(env, ns, segsOf(ns), 2, 600)).slice(0, 24).map(r => ({ id: r.id, title: stStr(r.title, 200), url: r.url, outlet: r.outlet, at: r.at, issues: r.issues, segments: r.segments })); } catch (e) {}
   try { const rec = await briefGet(env, ''); if (rec) out.brief = { day: rec.day, today: rec.day === auDayKey(), headline: stStr((rec.brief || {}).headline, 200) }; } catch (e) {}
   return out;
 }
@@ -17545,16 +17691,32 @@ function stKeepLocked(newL, srcL) {
  * (mark: 'campaign'), so stPlanNormalise lays it out exactly as it lays out a model's plan - and a model's plan may say
  * {"template":"stat_card", ...changes} to start from one. Applying a template is a layout version, no render. None of these
  * shapes or words is borrowed from another product: the set was drawn for the Studio. */
+/* p86 (16 December 2026): twenty layouts where there were eight, each in four colourways and two alignments. `group` is the purpose a
+ * person looks for; `photo` says the layout is led by a photograph, so without one on file it plans the picture to be made. */
 const ST_LIB_TEMPLATES = [
-  { id: 'myth_fact', name: 'Myth and fact', medium: 'typographic', use: 'correct a claim with the approved fact', tags: ['myth', 'fact', 'rebuttal', 'correction'] },
-  { id: 'stat_card', name: 'Stat card', medium: 'infographic', use: 'one figure, large, with what it means', tags: ['stat', 'figure', 'number', 'data'] },
-  { id: 'quote', name: 'Quote', medium: 'editorial', use: 'a person\'s words, attributed', tags: ['quote', 'voice', 'person', 'spokesperson'] },
-  { id: 'announcement', name: 'Announcement', medium: 'typographic', use: 'news the client is making', tags: ['news', 'announce', 'launch', 'update'] },
-  { id: 'carousel_opener', name: 'Carousel opener', medium: 'editorial', use: 'the first frame that earns the swipe', tags: ['carousel', 'opener', 'swipe', 'series'] },
-  { id: 'event', name: 'Event', medium: 'typographic', use: 'a date, a place, a call to come', tags: ['event', 'date', 'invite', 'rsvp'] },
-  { id: 'petition', name: 'Petition', medium: 'typographic', use: 'ask people to sign', tags: ['petition', 'sign', 'action', 'campaign'] },
-  { id: 'explainer', name: 'Explainer', medium: 'diagram', use: 'three steps or reasons, numbered', tags: ['explainer', 'steps', 'how', 'why', 'reasons'] },
+  { id: 'myth_fact', name: 'Myth and fact', group: 'News and response', medium: 'typographic', use: 'correct a claim with the approved fact', tags: ['myth', 'fact', 'rebuttal', 'correction'] },
+  { id: 'stat_card', name: 'Stat card', group: 'Facts and figures', medium: 'infographic', use: 'one figure, large, with what it means', tags: ['stat', 'figure', 'number', 'data'] },
+  { id: 'quote', name: 'Quote', group: 'People and voices', medium: 'editorial', use: 'a person\'s words, attributed', tags: ['quote', 'voice', 'person', 'spokesperson'] },
+  { id: 'announcement', name: 'Announcement', group: 'News and response', medium: 'typographic', use: 'news the client is making', tags: ['news', 'announce', 'launch', 'update'] },
+  { id: 'carousel_opener', name: 'Carousel opener', group: 'Bold statement', medium: 'editorial', use: 'the first frame that earns the swipe', tags: ['carousel', 'opener', 'swipe', 'series'] },
+  { id: 'event', name: 'Event', group: 'Ask for action', medium: 'typographic', use: 'a date, a place, a call to come', tags: ['event', 'date', 'invite', 'rsvp'] },
+  { id: 'petition', name: 'Petition', group: 'Ask for action', medium: 'typographic', use: 'ask people to sign', tags: ['petition', 'sign', 'action', 'campaign'] },
+  { id: 'explainer', name: 'Explainer', group: 'Facts and figures', medium: 'diagram', use: 'up to three steps or reasons, numbered', tags: ['explainer', 'steps', 'how', 'why', 'reasons'] },
+  { id: 'news_response', name: 'In the news', group: 'News and response', medium: 'editorial', photo: true, use: 'answer a story of the day, with its picture', tags: ['news', 'response', 'story', 'reaction', 'media'] },
+  { id: 'question', name: 'Big question', group: 'News and response', medium: 'typographic', use: 'a headline that asks, answered underneath', tags: ['question', 'ask', 'answer'] },
+  { id: 'type_poster', name: 'Type poster', group: 'Bold statement', medium: 'typographic', use: 'a few words, as large as they go', tags: ['poster', 'type', 'bold', 'statement'] },
+  { id: 'picture_led', name: 'Picture led', group: 'Picture led', medium: 'photo-documentary', photo: true, use: 'the photograph fills the tile, the words at its foot', tags: ['photo', 'picture', 'full', 'documentary'] },
+  { id: 'split', name: 'Side by side', group: 'Picture led', medium: 'editorial', photo: true, use: 'photograph on one side, words on the other', tags: ['split', 'half', 'photo', 'side'] },
+  { id: 'paper_card', name: 'Paper card', group: 'Picture led', medium: 'editorial', photo: true, use: 'words on a card laid over the photograph', tags: ['card', 'paper', 'photo', 'overlay'] },
+  { id: 'framed', name: 'Framed picture', group: 'Picture led', medium: 'editorial', photo: true, use: 'a framed photograph with a caption under it', tags: ['frame', 'caption', 'photo', 'gallery'] },
+  { id: 'corner_block', name: 'Corner block', group: 'Picture led', medium: 'editorial', photo: true, use: 'a block of campaign colour in the corner of the photograph', tags: ['block', 'corner', 'photo', 'colour'] },
+  { id: 'voice', name: 'Voice with picture', group: 'People and voices', medium: 'editorial', photo: true, use: 'a small portrait beside what the person says', tags: ['voice', 'portrait', 'person', 'worker', 'quote'] },
+  { id: 'fact_file', name: 'Fact file', group: 'Facts and figures', medium: 'infographic', use: 'the supporting points as a ruled list', tags: ['facts', 'list', 'points', 'file'] },
+  { id: 'compare', name: 'Two points', group: 'Facts and figures', medium: 'infographic', use: 'two points given equal weight', tags: ['compare', 'two', 'versus', 'points'] },
+  { id: 'closing', name: 'Closing frame', group: 'Ask for action', medium: 'typographic', use: 'the last frame: one line and one thing to do', tags: ['closing', 'end', 'cta', 'series', 'carousel'] },
 ];
+const ST_TPL_SCHEMES = [{ id: 'brand', name: 'Campaign colours' }, { id: 'light', name: 'Light ground' }, { id: 'accent', name: 'Accent ground' }, { id: 'dark', name: 'Dark ground' }];
+const ST_TPL_ALIGNS = [{ id: 'left', name: 'Left' }, { id: 'centre', name: 'Centred' }];
 const ST_LIB_IDS = ST_LIB_TEMPLATES.map(t => t.id);
 function stTplColours(kit, campaign) {
   const pal = (kit && kit.palette) || {}; const camp = ((kit && kit.campaigns) || []).find(c => c.id === campaign) || {};
@@ -17563,15 +17725,19 @@ function stTplColours(kit, campaign) {
 function stTplFigure(copy) { const m = /(?:\$|A\$)?\d[\d,.]*\s*(?:per cent|percent|%|billion|million|thousand|bn|m\b|k\b)?/i.exec(String((copy && copy.headline) || '') + ' ' + String((copy && copy.support) || '')); return m ? m[0].trim() : ''; }
 function stTplSentences(t, n) { return String(t || '').split(/(?<=[.!?])\s+/).map(x => x.trim()).filter(Boolean).slice(0, n); }
 /** The plan of one template for one format, filled from the piece's copy and coloured from the kit. */
-function stTemplatePlan(id, format, kit, campaign, copy, hasImage) {
+function stTemplatePlan(id, format, kit, campaign, copy, hasImage, look) {
   const f = ST_FORMATS[format] || ST_FORMATS['1:1']; const k = Math.min(1, f.h / f.w); const tall = f.h / f.w >= 1.5; const wide = f.w / f.h >= 1.5;
   const c = stTplColours(kit, campaign); copy = copy || {};
   const top = tall ? 16 : 7, bottom = tall ? 74 : 90, L = wide ? 5 : 7, W = 100 - 2 * L;
   const sz = v => Math.round(v * k * 100) / 100;
   const T = (id2, role, o) => Object.assign({ id: id2, type: 'text', role, x: L, w: W, align: 'left', font: role === 'headline' || role === 'myth' || role === 'fact' ? 'display' : 'body', weight: role === 'headline' ? 800 : 500, color: c.white }, o);
   const pill = (y, fill) => ({ id: 'ctabg', type: 'shape', shape: 'pill', x: L, y, w: wide ? 30 : 46, h: tall ? 5 : 8, fill, opacity: 1 });
-  const cta = (y, color) => T('cta', 'cta', { y: y + (tall ? 1 : 1.8), h: tall ? 3.2 : 5, w: wide ? 26 : 40, x: L + 2.5, size: sz(3.1), weight: 700, color, align: 'left', overlaps: ['ctabg'] });
+  const pillH = tall ? 5 : 8, ctaS = sz(3.1), ctaH = ctaS * 1.25 * f.w / f.h;   // the label sits in the middle of its button (p86: it used to ride high)
+  const cta = (y, color) => T('cta', 'cta', { y: y + (pillH - ctaH) / 2, h: ctaH + 0.4, w: wide ? 26 : 42, x: L + 2, size: ctaS, weight: 700, color, align: 'center', overlaps: ['ctabg'] });
   const P = { template: id, medium: 'typographic', approach: 'editable', mark: 'campaign', bg: c.primary, regions: [], elements: [] };
+  // a photograph-led layout shows the picture on file, or plans the one to be made from what the piece says
+  const shot = (x, y, w, h) => { P.regions = [{ id: 'bg', role: 'background', x, y, w, h, fit: 'cover', prompt: hasImage ? 'keep the current image' : 'A documentary photograph, natural light, of the real places, work and people this message is about: ' + stStr(copy.headline || copy.support || 'the client\'s work', 200) + '. No text, lettering or logos in the picture.' }]; };
+  const box = (id2, x, y, w, h, fill, o) => Object.assign({ id: id2, type: 'shape', shape: 'rect', x, y, w, h, fill, opacity: 1 }, o);
   const photo = () => { if (hasImage) P.regions = [{ id: 'bg', role: 'background', x: 0, y: 0, w: 100, h: 100, fit: 'cover', prompt: 'keep the current image' }]; };
   if (id === 'myth_fact') {
     P.elements = [
@@ -17592,8 +17758,8 @@ function stTemplatePlan(id, format, kit, campaign, copy, hasImage) {
     P.medium = 'editorial'; photo();
     if (hasImage) P.elements.push({ id: 'shade', type: 'shape', shape: 'rect', x: 0, y: 0, w: 100, h: 100, fill: '#000000', opacity: 0.55, gradient: true, dir: 'up' });
     P.elements = P.elements.concat([
-      T('mark', 'label', { text: '"', y: top - 2, h: 12, size: sz(14), weight: 900, color: c.secondary, font: 'display', overlaps: hasImage ? ['shade'] : [] }),
-      T('headline', 'headline', { y: top + 12, h: tall ? 26 : 36, size: sz(6.4), weight: 700, overlaps: hasImage ? ['shade'] : [] }),
+      T('mark', 'label', { text: '\u201c', y: top - 1, w: 20, h: sz(13) * 1.2 * f.w / f.h, size: sz(13), weight: 900, color: c.secondary, font: 'display', decor: true, overlaps: hasImage ? ['shade'] : [] }),
+      T('headline', 'headline', { y: top + sz(13) * 1.2 * f.w / f.h, h: tall ? 26 : wide ? 30 : 34, size: sz(6.4), weight: 700, overlaps: hasImage ? ['shade'] : [] }),
       { id: 'rule1', type: 'shape', shape: 'rule', x: L, y: tall ? top + 41 : top + 52, w: 10, h: 0.7, fill: c.secondary, opacity: 1 },
       T('support', 'support', { y: tall ? top + 44 : top + 56, h: 10, size: sz(3), color: c.white, overlaps: hasImage ? ['shade'] : [] }),
       T('cta', 'cta', { y: bottom - 6, h: 5, size: sz(2.8), weight: 700, color: c.secondary, overlaps: hasImage ? ['shade'] : [] })]);
@@ -17615,7 +17781,7 @@ function stTemplatePlan(id, format, kit, campaign, copy, hasImage) {
     P.bg = c.paper;
     P.elements = [
       { id: 'band', type: 'shape', shape: 'rect', x: 0, y: 0, w: 100, h: tall ? 30 : 34, fill: c.primary, opacity: 1 },
-      T('kick', 'kicker', { text: 'COME ALONG', y: tall ? 18 : 9, h: 4, size: sz(2.4), weight: 800, color: c.secondary, emphasis: 'caps', letterSpacing: 0.14, overlaps: ['band'] }),
+      T('kick', 'kicker', { text: 'COME ALONG', y: tall ? 25 : 27, h: 4, size: sz(2.4), weight: 800, color: c.secondary, emphasis: 'caps', letterSpacing: 0.14, overlaps: ['band'] }),
       T('headline', 'headline', { y: tall ? 34 : 40, h: tall ? 20 : 26, size: sz(7), weight: 900, color: c.ink }),
       T('support', 'support', { y: tall ? 56 : 68, h: 10, size: sz(3.4), color: c.ink }),
       pill(bottom - 9, c.primary), cta(bottom - 9, c.white)];
@@ -17624,13 +17790,10 @@ function stTemplatePlan(id, format, kit, campaign, copy, hasImage) {
       T('kick', 'kicker', { text: 'ADD YOUR NAME', y: top, h: 4, size: sz(2.4), weight: 800, color: c.secondary, emphasis: 'caps', letterSpacing: 0.14 }),
       T('headline', 'headline', { y: top + 7, h: tall ? 28 : 36, size: sz(8), weight: 900 }),
       T('support', 'support', { y: tall ? top + 38 : top + 46, h: 14, size: sz(3.4) }),
-      { id: 'track', type: 'shape', shape: 'pill', x: L, y: bottom - 16, w: W, h: 1.6, fill: '#FFFFFF', opacity: 0.25 },
-      { id: 'fill', type: 'shape', shape: 'pill', x: L, y: bottom - 16, w: W * 0.62, h: 1.6, fill: c.secondary, opacity: 1, overlaps: ['track'] },
       pill(bottom - 9, c.secondary), cta(bottom - 9, c.ink)];
-    P.elements[4].overlaps = ['track'];
   } else if (id === 'explainer') {
     P.medium = 'diagram'; P.bg = c.paper;
-    const steps = stTplSentences(copy.support, 3); while (steps.length < 3) steps.push(['', 'Second point', 'Third point'][steps.length] || 'Point');
+    const steps = stTplSentences(copy.support, 3);   // as many as the piece has: a step nobody wrote is never filled in (p86)
     P.elements = [T('headline', 'headline', { y: top, h: tall ? 16 : 22, size: sz(6.4), weight: 900, color: c.ink })];
     const y0 = tall ? top + 20 : top + 28, step = tall ? 14 : 18;
     steps.forEach((t, i) => {
@@ -17639,13 +17802,198 @@ function stTemplatePlan(id, format, kit, campaign, copy, hasImage) {
       P.elements.push(T('st' + (i + 1), 'caption', { text: t || ' ', x: L + (wide ? 8 : 13), w: W - (wide ? 8 : 13), y: y0 + i * step + (tall ? 0.8 : 1.6), h: step - 4, size: sz(3), color: c.ink }));
     });
     P.elements.push(T('cta', 'cta', { y: bottom - 5, h: 5, size: sz(3), weight: 700, color: c.primary }));
+  } else if (id === 'news_response') {
+    P.medium = 'editorial'; const w = wide ? 46 : W;
+    if (wide) shot(55, 0, 45, 100); else shot(0, 0, 100, tall ? 40 : 41);
+    const y = wide ? 10 : tall ? 43 : 45;
+    P.elements = [
+      box('tag', L, y, wide ? 18 : 30, tall ? 2.8 : 4.6, c.secondary),
+      T('kick', 'kicker', { text: 'IN THE NEWS', x: L + 1.5, w: wide ? 15 : 27, y: y + (tall ? 0.6 : 1), h: tall ? 1.8 : 3, size: sz(2), weight: 800, color: c.ink, emphasis: 'caps', letterSpacing: 0.1, overlaps: ['tag'] }),
+      T('headline', 'headline', { w, y: y + (tall ? 4.5 : wide ? 9 : 6.5), h: tall ? 13 : wide ? 36 : 19, size: sz(wide ? 7 : 5.8) }),
+      T('support', 'support', { w, y: y + (tall ? 18.5 : wide ? 48 : 27), h: tall ? 7 : wide ? 16 : 9, size: sz(3) }),
+      pill(bottom - (tall ? 5 : 8), c.white), cta(bottom - (tall ? 5 : 8), c.primary)];
+  } else if (id === 'question') {
+    P.elements = [
+      T('qm', 'label', { text: '?', x: wide ? 70 : 62, w: wide ? 25 : 32, y: top - 2, h: tall ? 22 : 34, size: sz(26), weight: 900, color: c.secondary, font: 'display', align: 'right', decor: true }),
+      T('headline', 'headline', { w: wide ? 64 : W, y: tall ? 36 : 34, h: tall ? 20 : 28, size: sz(7.4), weight: 800 }),
+      T('support', 'support', { w: wide ? 60 : W, y: tall ? 58 : 64, h: tall ? 9 : 13, size: sz(3.4) }),
+      pill(bottom - (tall ? 5 : 8), c.secondary), cta(bottom - (tall ? 5 : 8), c.ink)];
+  } else if (id === 'type_poster') {
+    P.elements = [
+      T('headline', 'headline', { y: top, h: tall ? 40 : 60, size: sz(11.5), weight: 900, emphasis: 'tight' }),
+      box('rule1', L, tall ? top + 42 : top + 62.5, wide ? 14 : 22, 1.1, c.secondary, { shape: 'rule' }),
+      T('support', 'support', { y: tall ? top + 45 : top + 66, h: tall ? 7 : 9, size: sz(2.9), w: wide ? 60 : W }),
+      T('cta', 'cta', { y: bottom - 3, h: 4.5, size: sz(2.8), weight: 800, color: c.secondary, w: wide ? 50 : 58 })];
+  } else if (id === 'picture_led') {
+    P.medium = 'photo-documentary'; shot(0, 0, 100, 100); const y = tall ? 47 : 53;
+    P.elements = [
+      box('shade', 0, tall ? 30 : 32, 100, tall ? 70 : 68, '#000000', { opacity: 0.82, gradient: true, dir: 'up' }),
+      box('bar', L, y, 1, tall ? 15 : 23, c.secondary),
+      T('headline', 'headline', { x: L + 4, w: W - 4, y, h: tall ? 15 : 23, size: sz(6.6), weight: 900, overlaps: ['shade'] }),
+      T('support', 'support', { x: L + 4, w: W - 4, y: tall ? 63.5 : 78, h: tall ? 6 : 7.5, size: sz(2.9), overlaps: ['shade'] }),
+      T('cta', 'cta', { x: L + 4, w: wide ? 50 : 52, y: tall ? 70.5 : 87.5, h: 4, size: sz(2.7), weight: 800, color: c.secondary, overlaps: ['shade'] })];
+  } else if (id === 'split') {
+    P.medium = 'editorial'; const tx = wide ? 55 : L, tw = wide ? 40 : tall ? W : 43;
+    if (wide) shot(0, 0, 50, 100); else if (tall) shot(0, 50, 100, 50); else shot(54, 0, 46, 100);
+    P.elements = [
+      box('rule1', tx, tall ? 14 : 12, 12, tall ? 0.6 : 1, c.secondary, { shape: 'rule' }),
+      T('headline', 'headline', { x: tx, w: tw, y: tall ? 16 : 16, h: tall ? 16 : 38, size: sz(wide ? 6.4 : 5.6), weight: 800 }),
+      T('support', 'support', { x: tx, w: tw, y: tall ? 33.5 : 57, h: tall ? 7.5 : 20, size: sz(2.9) }),
+      Object.assign(pill(tall ? 43 : 81, c.white), { x: tx, w: wide ? 30 : 42, h: tall ? 4.4 : 7.5 }), T('cta', 'cta', { x: tx + 2, w: wide ? 26 : 38, y: (tall ? 43 : 81) + ((tall ? 4.4 : 7.5) - sz(2.7) * 1.25 * f.w / f.h) / 2, h: sz(2.7) * 1.25 * f.w / f.h + 0.4, size: sz(2.7), weight: 700, color: c.primary, align: 'center', overlaps: ['ctabg'] })];
+  } else if (id === 'paper_card') {
+    P.medium = 'editorial'; shot(0, 0, 100, 100); const cx = wide ? 5 : 6, cw = wide ? 52 : 88, cy = tall ? 44 : wide ? 18 : 48, ch = tall ? 30 : wide ? 64 : 37;
+    P.elements = [
+      box('card', cx, cy, cw, ch, c.paper, { radius: 1.2 }), box('edge', cx, cy, cw, tall ? 0.8 : 1.4, c.secondary, { overlaps: ['card'] }),
+      T('headline', 'headline', { x: cx + 4, w: cw - 8, y: cy + (tall ? 3 : 4), h: tall ? 12 : wide ? 30 : 16, size: sz(wide ? 6 : 5.4), weight: 900, color: c.ink, overlaps: ['card'] }),
+      T('support', 'support', { x: cx + 4, w: cw - 8, y: cy + (tall ? 16 : wide ? 37 : 21), h: tall ? 7 : wide ? 13 : 8, size: sz(2.8), color: c.ink, overlaps: ['card'] }),
+      T('cta', 'cta', { x: cx + 4, w: cw - 8, y: cy + ch - (tall ? 5 : wide ? 9 : 6.4), h: tall ? 3 : 4.2, size: sz(2.7), weight: 800, color: c.primary, overlaps: ['card'] })];
+  } else if (id === 'framed') {
+    P.medium = 'editorial'; P.bg = c.paper; const cx = wide ? 58 : L;
+    if (wide) shot(5, 9, 48, 82); else shot(L, top, W, tall ? 30 : 46);
+    const y = wide ? 12 : tall ? 49 : 56.5, w = wide ? 37 : W;
+    P.elements = [
+      T('headline', 'headline', { x: cx, w, y, h: tall ? 11 : wide ? 38 : 15, size: sz(wide ? 5.6 : 5), weight: 800, color: c.ink }),
+      box('rule1', cx, y + (tall ? 12 : wide ? 41 : 16.5), 12, tall ? 0.5 : 0.8, c.secondary, { shape: 'rule' }),
+      T('support', 'support', { x: cx, w, y: y + (tall ? 13.5 : wide ? 45 : 19), h: tall ? 6 : wide ? 18 : 8, size: sz(2.7), color: c.ink }),
+      T('cta', 'cta', { x: cx, w: wide ? 37 : 55, y: wide ? 84 : tall ? 70 : 87, h: 4, size: sz(2.6), weight: 800, color: c.primary })];
+  } else if (id === 'corner_block') {
+    P.medium = 'editorial'; shot(0, 0, 100, 100); const bw = wide ? 50 : tall ? 86 : 68, by = tall ? 42 : wide ? 30 : 42, bh = tall ? 34 : 100 - by;
+    P.elements = [
+      box('block', 0, by, bw, bh, c.primary), box('edge', 0, by, bw, tall ? 0.7 : 1.2, c.secondary, { overlaps: ['block'] }),
+      T('headline', 'headline', { w: bw - L - 5, y: by + (tall ? 3.5 : 5), h: tall ? 14 : 25, size: sz(5.4), weight: 900, overlaps: ['block'] }),
+      T('support', 'support', { w: bw - L - 5, y: by + (tall ? 18.5 : 31.5), h: tall ? 8 : 14, size: sz(2.8), overlaps: ['block'] }),
+      T('cta', 'cta', { w: bw - L - 5, y: by + bh - (tall ? 5 : 9), h: 4, size: sz(2.7), weight: 800, color: c.secondary, overlaps: ['block'] })];
+  } else if (id === 'voice') {
+    P.medium = 'editorial'; const pw = wide ? 22 : tall ? 34 : 30, ph = pw * f.w / f.h; shot(L, top, pw, ph);
+    const y = wide ? top : top + ph + (tall ? 3 : 4), tx = wide ? L + pw + 5 : L, w = wide ? 100 - tx - L : W;
+    P.elements = [
+      T('mark', 'label', { text: '\u201c', x: wide ? tx : L + pw + 4, w: 20, y: wide ? y - 2 : top - 1, h: sz(13) * 1.2 * f.w / f.h, size: sz(13), weight: 900, color: c.secondary, font: 'display', decor: true }),
+      T('headline', 'headline', { x: tx, w, y: wide ? y + 20 : y, h: tall ? 17 : wide ? 36 : 30, size: sz(wide ? 6 : 5.8), weight: 700 }),
+      T('support', 'support', { x: tx, w, y: wide ? 68 : y + (tall ? 19 : 32), h: tall ? 7 : 8.5, size: sz(2.9) }),
+      T('cta', 'cta', { x: tx, w: 50, y: bottom - 4, h: 4, size: sz(2.7), weight: 800, color: c.secondary })];
+  } else if (id === 'fact_file') {
+    P.medium = 'infographic'; P.bg = c.paper; const pts = stTplSentences(copy.support, 4);
+    P.elements = [
+      T('kick', 'kicker', { text: 'THE FACTS', y: top, h: 3.4, size: sz(2.3), weight: 800, color: c.primary, emphasis: 'caps', letterSpacing: 0.12 }),
+      T('headline', 'headline', { y: top + (tall ? 3.5 : 5.5), h: tall ? 14 : 21, size: sz(5.8), weight: 900, color: c.ink })];
+    const y0 = tall ? top + 20 : top + 30, room = (bottom - 8) - y0, step = Math.min(tall ? 11 : 16, room / Math.max(1, pts.length));
+    pts.forEach((t, i) => {
+      P.elements.push(box('ln' + (i + 1), L, y0 + i * step, W, 0.35, c.primary, { shape: 'rule' }));
+      P.elements.push(T('pt' + (i + 1), 'caption', { text: t, y: y0 + i * step + (tall ? 1.4 : 2), h: step - (tall ? 2 : 2.8), size: sz(3), color: c.ink }));
+    });
+    P.elements.push(T('cta', 'cta', { y: bottom - 4, h: 4.2, size: sz(2.8), weight: 800, color: c.primary, w: 58 }));
+  } else if (id === 'compare') {
+    P.medium = 'infographic'; const pts = stTplSentences(copy.support, 2); const two = pts.length > 1; const y0 = tall ? top + 20 : top + 30, gap = 3;
+    P.elements = [T('headline', 'headline', { y: top, h: tall ? 17 : 25, size: sz(6.4), weight: 900 })];
+    pts.forEach((t, i) => {
+      const cw = !two || tall ? W : (W - gap) / 2, chh = tall ? 15 : 34, x = !two || tall ? L : L + i * (cw + gap), y = tall ? y0 + i * (chh + 2) : y0; const cid = i ? 'cardb' : 'carda';
+      P.elements.push(box(cid, x, y, cw, chh, i ? c.secondary : c.paper, { radius: 1 }));
+      P.elements.push(T('pt' + (i + 1), 'caption', { text: t, x: x + 3, w: cw - 6, y: y + (tall ? 2 : 4), h: chh - (tall ? 4 : 8), size: sz(3.3), weight: 600, color: c.ink, overlaps: [cid] }));
+    });
+    P.elements.push(T('cta', 'cta', { y: tall ? bottom - 3 : bottom - 8, h: 4.4, size: sz(3), weight: 800, color: c.secondary, w: 58 }));
+  } else if (id === 'closing') {
+    P.bg = c.ink; const pw = wide ? 40 : 64, py = tall ? 58 : 66, phh = tall ? 6 : 10;
+    P.elements = [
+      box('rule1', 50 - 6, tall ? 26 : 18, 12, tall ? 0.6 : 1, c.secondary, { shape: 'rule' }),
+      T('headline', 'headline', { y: tall ? 29 : 23, h: tall ? 16 : 25, size: sz(6.8), weight: 900, align: 'center' }),
+      T('support', 'support', { x: L + 6, w: W - 12, y: tall ? 46 : 50, h: tall ? 8 : 11, size: sz(3), align: 'center' }),
+      { id: 'ctabg', type: 'shape', shape: 'pill', x: 50 - pw / 2, y: py, w: pw, h: phh, fill: c.secondary, opacity: 1 },
+      T('cta', 'cta', { x: 50 - pw / 2 + 3, w: pw - 6, y: py + (phh - sz(3.2) * 1.25 * f.w / f.h) / 2, h: sz(3.2) * 1.25 * f.w / f.h + 0.4, size: sz(3.2), weight: 800, color: c.ink, align: 'center', overlaps: ['ctabg'] })];
   } else return null;
+  // __expanded: this is the whole plan. The layout step used to expand it a second time as if a photograph were on file, which laid the
+  // quote's and the carousel opener's dark veil over plain colour (found 16 December 2026)
+  stTplFlow(P, copy, f, id, wide, tall);
+  return Object.assign(stTplDress(P, c, (look && look.scheme) || 'brand', (look && look.align) || '', id), { __expanded: true });
+}
+/** p86: a headline is as tall as its words, not as its box. The room a short one leaves is used: type that can grow a little does, the
+ *  picture or the card takes the space, or the lines under the headline close up to it. Estimated from the letters; the browser
+ *  measures the result as it would export. */
+function stTplFlow(P, copy, f, id, wide, tall) {
+  const hl = P.elements.find(e => e.role === 'headline'); const words = String((copy && copy.headline) || '').trim(); if (!hl || !words) return;
+  const need = size => { const per = Math.max(4, Math.floor(hl.w / (size * 0.56))); let lines = 1, n = 0; words.split(/\s+/).forEach(x => { if (n && n + 1 + x.length > per) { lines++; n = x.length; } else n += (n ? 1 : 0) + x.length; }); return lines * size * 1.14 * f.w / f.h; };
+  const grow = id === 'type_poster' ? 1.35 : 1.18; let size = hl.size; while (size < hl.size * grow && need(size * 1.04) < hl.h * 0.94) size *= 1.04;
+  while (size > hl.size * 0.62 && need(size) > hl.h) size *= 0.96;
+  hl.size = Math.round(size * 100) / 100; const h1 = Math.min(hl.h, need(hl.size) + 1), spare = hl.h - h1; if (spare < 1.5) return;
+  const by = (e, d) => { e.y = Math.round((e.y + d) * 100) / 100; }; const $ = x => P.elements.find(e => e.id === x); const reg = (P.regions || [])[0];
+  if (id === 'picture_led') { by(hl, spare); hl.h = h1; const b = $('bar'); if (b) { by(b, spare); b.h = h1; } return; }
+  if (id === 'paper_card' || id === 'corner_block') { const b = $(id === 'paper_card' ? 'card' : 'block'); [b, $('edge'), hl].forEach(e => by(e, spare)); b.h -= spare; hl.h = h1; return; }
+  if ((id === 'news_response' || id === 'framed') && !wide && reg) { const at = hl.y; reg.h = Math.round((reg.h + spare) * 100) / 100; P.elements.forEach(e => { if (e.y <= at && e !== hl) by(e, spare); }); by(hl, spare); hl.h = h1; return; }
+  if (id === 'closing') { P.elements.forEach(e => { if (e.y < hl.y) by(e, spare / 2); else if (e !== hl && e.role === 'support') by(e, -spare / 2); }); by(hl, spare / 2); hl.h = h1; return; }
+  const foot = P.elements.filter(e => e.role === 'cta' || e.id === 'ctabg' || e.id === 'band').map(e => e.id);
+  P.elements.forEach(e => { if (e !== hl && e.y >= hl.y + hl.h - 0.5 && foot.indexOf(e.id) < 0) by(e, -spare); }); hl.h = h1;
+}
+/** p86: a mark whose ink does not read on the plain ground under it gets a painted corner, in a kit colour it does read on, running
+ *  off the edge of the tile. The file itself is never boxed, recoloured or outlined; over a photograph the browser measures. */
+function stTplMarkGround(layout, kit, ns, campaign) {
+  const camp = ((kit && kit.campaigns) || []).find(x => x.id === campaign) || null; const c = stTplColours(kit, campaign);
+  (layout.layers || []).filter(l => l.type === 'img' && (l.role === 'logo' || l.role === 'wordmark')).forEach(m => {
+    const file = stMarkFiles(kit || {}, ns, camp, m.role).find(x => x.src === m.src || (x.variant || '') === (m.variant || '')); if (!stInkKnown(file)) return;
+    const pic = (layout.regions || []).find(r => r.role === 'background'); const veil = (layout.layers || []).find(l => l.id === 'shade' && l.opacity >= 0.85);   // a near-solid veil is the ground, whatever the photograph
+    if (!veil && pic && m.x + m.w > pic.x && m.x < pic.x + pic.w && m.y + m.h > pic.y && m.y < pic.y + pic.h) return;
+    const vl = veil ? stRelLum(stHexRgb(veil.fill) || [0, 0, 0]) : 0; const g = veil ? { lo: vl, hi: vl } : stGroundAt(layout.bg, (layout.layers || []).filter(l => l.type === 'shape'), m, null); if (!g || stInkReads(file.lum, g)) return;
+    const fill = [c.primary, c.ink, c.secondary, c.paper, c.white].find(h => { const l = stRelLum(stHexRgb(h) || [0, 0, 0]); return stInkReads(file.lum, { lo: l, hi: l }); }); if (!fill) return;
+    const right = m.x + m.w / 2 > 50, low = 100 - (m.y + m.h) < 8; const on = (layout.layers || []).filter(l => l.type === 'shape' && !l.gradient && l.id !== 'shade' && m.x >= l.x && m.y >= l.y && m.x + m.w <= l.x + l.w + 0.5 && m.y + m.h <= l.y + l.h + 0.5).pop();
+    const x = right ? Math.max(0, m.x - 3, on ? on.x : 0) : 0, y = Math.max(0, m.y - 3, on ? on.y : 0);   // a corner painted on a band stays inside it
+    const tab = { id: 'markground' + (m.role === 'logo' ? '' : '_' + m.role), name: 'Ground for the mark', type: 'shape', role: 'device', shape: 'rect', x, y, w: right ? 100 - x : m.x + m.w + 3, h: low ? 100 - y : m.h + 6, opacity: 1, rotate: 0, fill, gradient: false };
+    const at = layout.layers.findIndex(l => l.type === 'text'); layout.layers.splice(at < 0 ? 0 : at, 0, tab);
+  });
+  return layout;
+}
+/** p86: the colourway and the alignment of a template. The ground changes, the shapes follow, and every word takes the colour that
+ *  reads on what is under it (4.5:1, large type 3:1): an accent keeps its colour only where it can be read. */
+function stTplDress(P, c, scheme, align, id) {
+  const lumOf = h => { const r = stHexRgb(h); return r ? stRelLum(r) : 0.5; };
+  const ground = { light: c.paper, accent: c.secondary, dark: c.ink }[scheme]; const PANEL = /^(band|card|block|carda|cardb|tag)$/, ACC = /^(ctabg|rule\d*|bar|edge|n\d|ln\d)$/;
+  if (ground) {
+    if (P.bg) P.bg = ground;
+    const panel = { light: c.primary, accent: c.ink, dark: c.primary }[scheme], acc = { light: c.primary, accent: c.ink, dark: c.secondary }[scheme];
+    P.elements.forEach(e => { if (e.type !== 'shape') return;
+      if (e.id === 'shade') { e.fill = scheme === 'dark' ? '#000000' : ground; if (scheme !== 'dark') { e.opacity = 0.9; if (id !== 'picture_led') e.gradient = false; } }
+      else if (e.id === 'cardb') e.fill = scheme === 'accent' ? c.paper : c.secondary;
+      else if (e.id === 'edge') e.fill = scheme === 'accent' ? c.paper : c.secondary;
+      else if (e.id === 'tag') e.fill = scheme === 'light' ? c.primary : scheme === 'accent' ? c.ink : c.secondary;
+      else if (PANEL.test(e.id)) e.fill = (P.regions || []).length ? ground : panel;
+      else if (ACC.test(e.id)) e.fill = acc; });
+  }
+  const shapes = P.elements.filter(e => e.type === 'shape'); const shade = shapes.find(e => e.id === 'shade'); const inPic = e => (P.regions || []).some(r => e.x + e.w > r.x + 1 && e.x < r.x + r.w - 1 && e.y + (e.h || 0) > r.y + 1 && e.y < r.y + r.h - 1);
+  P.elements.forEach(e => { if (e.type !== 'text') return;
+    const over = shapes.some(x => !x.gradient && x.shape !== 'pill' ? (e.overlaps || []).indexOf(x.id) >= 0 : false) || (e.overlaps || []).some(o => o === 'ctabg' || /^n\d$/.test(o));
+    let g = null; const own = shapes.filter(x => (e.overlaps || []).indexOf(x.id) >= 0 && x.id !== 'shade' && x.id !== 'edge').pop();
+    if (own) { const l = lumOf(own.fill); g = { lo: l, hi: l }; }
+    else if (shade && (e.overlaps || []).indexOf('shade') >= 0) { const l = lumOf(shade.fill); g = { lo: l, hi: l }; }
+    else if (inPic(e) && !over) return;
+    else g = stGroundAt(P.bg, shapes, { x: e.x, y: e.y, w: e.w, h: e.h || 4 }, null);
+    if (!g) return;
+    const reads = h => { const l = lumOf(h); return Math.min(stContrast(l, g.lo), stContrast(l, g.hi)); }; const need = (e.size || 0) >= 4.5 ? 3 : 4.5;
+    const plain = reads(c.white) >= reads(c.ink) ? c.white : reads(c.ink) >= 4.5 ? c.ink : '#000000'; const accent = e.color === c.secondary || e.color === c.primary;
+    if (!ground && reads(e.color) >= need) return;
+    if (e.decor) { e.color = reads(c.secondary) >= 1.8 ? c.secondary : reads(c.primary) >= 1.8 ? c.primary : plain; return; }
+    const pick = accent ? [c.secondary, c.primary].find(h => reads(h) >= need) : null; e.color = pick || plain;
+  });
+  // alignment: each text in its own column, and the rule and the button with it; a numbered or ruled list keeps its left edge
+  const listed = /^(explainer|fact_file|compare)$/.test(id); const hl = P.elements.find(e => e.role === 'headline');
+  if (align && hl && !(align === 'centre' && hl.align === 'center') && !(align === 'left' && hl.align === 'left')) {
+    const to = align === 'centre' ? 'center' : 'left'; const mid = hl.x + hl.w / 2; const bg = P.elements.find(e => e.id === 'ctabg');
+    P.elements.forEach(e => {
+      if (e.type === 'text') { if (e.decor || (listed && e.role !== 'headline' && e.role !== 'kicker') || (e.overlaps || []).indexOf('tag') >= 0 || e.role === 'cta' && bg) return; if (to === 'center' && e.role !== 'headline' && Math.abs(e.x - hl.x) < 0.6) { e.x = hl.x; e.w = hl.w; } e.align = to; }
+      else if (/^rule\d*$/.test(e.id)) e.x = to === 'center' ? mid - e.w / 2 : hl.x;
+    });
+    if (bg) { const ct = P.elements.find(e => e.role === 'cta'); bg.x = to === 'center' ? mid - bg.w / 2 : hl.x; if (ct) { ct.x = bg.x + 2; ct.w = bg.w - 4; ct.align = to === 'center' ? 'center' : ct.align; } }
+  }
+  P.elements.forEach(e => { delete e.decor; });
   return P;
+}
+/** The colourway and alignment asked for, or why they cannot be used. */
+function stTplLook(q) {
+  const scheme = String((q && q.scheme) || 'brand'), align = String((q && q.align) || '');
+  if (!ST_TPL_SCHEMES.some(x => x.id === scheme)) return { error: 'unknown_scheme', status: 400, detail: 'Colourways: ' + ST_TPL_SCHEMES.map(x => x.id).join(', ') + '.' };
+  if (align && !ST_TPL_ALIGNS.some(x => x.id === align)) return { error: 'unknown_align', status: 400, detail: 'Alignments: ' + ST_TPL_ALIGNS.map(x => x.id).join(', ') + '.' };
+  return { scheme, align };
 }
 /** A plan that starts from a template: the template's plan, then the plan's own fields and elements (by id) over it. */
 function stPlanExpandTemplate(plan, format, kit, campaign, copy, hasImage) {
   if (!plan || typeof plan !== 'object' || ST_LIB_IDS.indexOf(plan.template) < 0) return plan;
-  const base = stTemplatePlan(plan.template, format, kit, campaign, copy, hasImage); if (!base) return plan;
+  const look = stTplLook({ scheme: plan.scheme, align: plan.align }); const base = stTemplatePlan(plan.template, format, kit, campaign, copy, hasImage, look.error ? null : look); if (!base) return plan;
   const out = Object.assign({}, base, plan, { template: plan.template });
   const byId = {}; (base.elements || []).forEach(e => { byId[e.id] = e; });
   const changes = Array.isArray(plan.elements) ? plan.elements : [];
@@ -17660,14 +18008,15 @@ async function stTemplates(env, p, a, q) {
   if (src.mode === 'copy') return { error: 'copy_only', status: 409, detail: 'A copy-only piece has no composition to lay out.' };
   if (src.mode === 'finished' || src.mode === 'artwork') return { error: 'not_reflowable', status: 409, detail: 'This creative is one painted bitmap; make an editable copy first (free) to use a template.' };
   const kit = (await brandKit(env, p.ns)) || {}; const copy = Object.assign({}, src.copy); const hasImage = !!(src.image && src.image.key);
+  const look = stTplLook(q); if (look.error) return look;
   const qq = String((q && q.q) || '').toLowerCase().trim();
-  const list = ST_LIB_TEMPLATES.filter(t => !qq || (t.name + ' ' + t.use + ' ' + t.tags.join(' ')).toLowerCase().indexOf(qq) >= 0).map(t => {
-    const plan = stTemplatePlan(t.id, a.format, kit, p.campaign, copy, hasImage);
+  const list = ST_LIB_TEMPLATES.filter(t => !qq || (t.name + ' ' + t.group + ' ' + t.use + ' ' + t.tags.join(' ')).toLowerCase().indexOf(qq) >= 0).map(t => {
+    const plan = stTemplatePlan(t.id, a.format, kit, p.campaign, copy, hasImage, look);
     const layout = stPlanNormalise(plan, a.format, { keepStyle: true, project: p.id, kit, ns: p.ns, campaign: p.campaign, copy, regionSrc: stRegionSrc(src.layout || {}) });
-    layout.template = t.id; layout.templateName = t.name; if (!(plan.regions || []).length) layout.noImagery = true;   // a type-led template draws its own ground; the photograph stays on file
-    return { id: t.id, name: t.name, medium: t.medium, use: t.use, tags: t.tags, layout, unsupported: layout.unsupported || [] };
+    stTplMarkGround(layout, kit, p.ns, p.campaign); layout.template = t.id; layout.templateName = t.name; if (!(plan.regions || []).length) layout.noImagery = true;   // a type-led template draws its own ground; the photograph stays on file
+    return { id: t.id, name: t.name, group: t.group, photo: !!t.photo, medium: t.medium, use: t.use, tags: t.tags, scheme: look.scheme, align: look.align || undefined, layout, unsupported: layout.unsupported || [] };
   });
-  return { ok: true, asset: a.id, format: a.format, version: src.id, templates: list, note: 'Each template laid out for ' + a.format + ' with this piece\'s words, the campaign\'s colours and its mark by policy. Applying one is a layout version; nothing is generated.' };
+  return { ok: true, asset: a.id, format: a.format, version: src.id, templates: list, scheme: look.scheme, align: look.align || undefined, schemes: ST_TPL_SCHEMES, aligns: ST_TPL_ALIGNS, note: 'Each template laid out for ' + a.format + ' with this piece\'s words, the campaign\'s colours and its mark by policy. Applying one is a layout version; nothing is generated.' };
 }
 async function stTemplateApply(env, p, a, sb, who) {
   const id = String(sb.template || ''); if (ST_LIB_IDS.indexOf(id) < 0) return { error: 'unknown_template', status: 400, detail: 'Templates: ' + ST_LIB_IDS.join(', ') + '.' };
@@ -17677,12 +18026,14 @@ async function stTemplateApply(env, p, a, sb, who) {
   if ((a.locks || {}).layout) return { error: 'locked', status: 409, element: 'layout', detail: 'The layout is locked; unlock it to apply a template.' };
   const kit = (await brandKit(env, p.ns)) || {}; const copy = Object.assign({}, src.copy); const hasImage = !!(src.image && src.image.key);
   const t = ST_LIB_TEMPLATES.find(x => x.id === id);
-  const tplan = stTemplatePlan(id, a.format, kit, p.campaign, copy, hasImage);
+  const look = stTplLook(sb); if (look.error) return look;
+  const worn = (look.scheme !== 'brand' ? ', ' + ST_TPL_SCHEMES.find(x => x.id === look.scheme).name.toLowerCase() : '') + (look.align === 'centre' ? ', centred' : '');
+  const tplan = stTemplatePlan(id, a.format, kit, p.campaign, copy, hasImage, look);
   const layout = stPlanNormalise(tplan, a.format, { keepStyle: true, project: p.id, kit, ns: p.ns, campaign: p.campaign, copy, regionSrc: stRegionSrc(src.layout || {}) });
-  layout.template = id; layout.templateName = t.name; if (!(tplan.regions || []).length) layout.noImagery = true;
+  stTplMarkGround(layout, kit, p.ns, p.campaign); layout.template = id; layout.templateName = t.name; if (!(tplan.regions || []).length) layout.noImagery = true;
   if (src.layout && src.layout.imageFocus) layout.imageFocus = src.layout.imageFocus;
   const kept = src.layout ? stKeepLocked(layout, src.layout) : [];
-  const v = await stAppendVersion(env, a, { kind: 'layout', note: 'template: ' + t.name + ' (no render)' + (kept.length ? '; locked ' + kept.join(', ') + ' kept' : ''), copy, layout, image: src.image, mode: src.mode || 'composition', context: Object.assign({}, src.context || {}, { template: id, how: 'template' }) }, who);
+  const v = await stAppendVersion(env, a, { kind: 'layout', note: 'template: ' + t.name + worn + ' (no render)' + (kept.length ? '; locked ' + kept.join(', ') + ' kept' : ''), copy, layout, image: src.image, mode: src.mode || 'composition', context: Object.assign({}, src.context || {}, { template: id, templateLook: { scheme: look.scheme, align: look.align || undefined }, how: 'template' }) }, who);
   await stVersionChecks(env, p, a, v);
   return { ok: true, asset: a.id, version: v.id, template: id };
 }
@@ -18111,6 +18462,7 @@ function stBriefNorm(b) {
   // house references (15 December 2026): the look the work starts from. 'house' = match the client's house reference pictures
   // (the default wherever the client has any); 'new' = a new AI concept, so those pictures are not attached. Left out, the
   // brief's own words decide (stNewConcept); an unknown value is not stored
+  if (b.auto !== undefined && !(b.auto && typeof b.auto === 'object' && ['on', 'done', 'stopped'].indexOf(b.auto.state) >= 0)) delete out.auto;   // p86: where a first-drafts run stands
   if (b.look === 'new' || b.look === 'house') out.look = b.look; else delete out.look;
   return out;
 }
@@ -18274,13 +18626,15 @@ function stFinishedPromptParts(layout, copy, ctx, format, marks, opts) {
   const mp = layout.markPlacement || {}; const where = mp.corner && mp.corner !== 'given' ? corner(mp.corner) : (mp.x != null ? 'at about ' + Math.round(mp.x) + '% across and ' + Math.round(mp.y) + '% down' : 'bottom right');
   const url = String(copy.cta || '').match(/^[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i) ? copy.cta : (camp && camp.url ? camp.url : '');
   const words = ['headline', 'support', 'cta'].filter(k => copy[k]).map(k => k + ' "' + copy[k] + '"');
-  const free = (Array.isArray(layout.layers) ? layout.layers : []).filter(l => l.type === 'text' && !l.hidden && l.text && ['headline', 'support', 'cta'].indexOf(l.role) < 0).map(l => (l.role || 'text') + ' "' + l.text + '"');
+  const live = (Array.isArray(layout.layers) ? layout.layers : []).filter(l => l.type === 'text' && !l.hidden);
+  const free = (live.length ? live : Array.isArray(layout.bakedText) ? layout.bakedText : []).filter(l => l && l.text && ['headline', 'support', 'cta'].indexOf(l.role) < 0).map(l => (l.role || 'text') + ' "' + l.text + '"');
   const markLines = (marks || []).map(m => 'Place the ' + (m.name || ST_MARK_WORDS[m.role] || m.role) + ' ' + where + ' exactly as attached: the same proportions, letterforms and colours, on a clear ground, never redrawn, restyled, recoloured, cropped or given a new badge. It is a file, not a description.');
   const forbid = []; const policy = (layout.marks && layout.marks.policy) || (marks && marks.length ? (marks.some(m => m.role === 'logo') && marks.some(m => m.role === 'wordmark') ? 'both' : marks[0].role) : 'none');
   if (policy === 'wordmark') forbid.push('The client logo must not appear anywhere on this piece: this campaign carries its wordmark only.');
   if (policy === 'none') forbid.push('No logo, wordmark or badge of any kind.');
   const P = (text, label, essential) => ({ text, label, essential: !!essential });
   return [
+    opts.edit ? P('EDIT THE CURRENT PICTURE. Change only what the direction at the end asks for. Keep everything else as it is: the photograph, the composition, the type, every word and the mark. The rest of this brief says what the piece must still be.', 'edit', true) : null,
     P('Paint the whole tile as a finished creative in ' + medium + ' for an Australian ' + ((ctx && ctx.client) || 'client') + ' campaign' + (camp ? ' (' + camp.name + (camp.identity ? ': ' + camp.identity : '') + ')' : '') + ', ' + format + ' (' + f.w + 'x' + f.h + '). Nothing will be added afterwards: words, mark and URL are all part of this one image.', 'format', true),
     P('Concept: ' + (layout.story || '') + (layout.focal ? ' Focal point and negative space: ' + layout.focal : '') + (layout.devices ? ' Devices: ' + layout.devices : ''), 'concept', false),
     P('Set these words exactly as given, as designed type (' + (layout.typography || 'a clear hierarchy, the headline leading') + '): ' + words.concat(free).join('; ') + '. Spell every word and figure exactly; add no other words, figures, claims, hashtags or signage.', 'words', true),
@@ -18845,6 +19199,30 @@ async function stClientDecision(env, a) {
 // preference is offered as a rule, never saved without an answer: campaign preference, lasting client rule, or no.
 const ST_REVISE_KINDS = ['text', 'alternatives', 'render', 'adapt', 'layout', 'layers', 'design', 'question'];
 const ST_COPY_FIELDS = ['headline', 'support', 'cta', 'caption', 'alt'];
+/** The copy that is drawn on the tile itself; the caption and the alt text are posted beside it. */
+const ST_TILE_FIELDS = ['headline', 'support', 'cta'];
+/** p86: what was said between the team and the Partner about these assets (or the whole set), oldest first, for the next answer.
+ *  Until this build an instruction travelled alone, so "the second one" or "yes" referred to nothing. */
+async function stConversation(env, p, ids) {
+  let rows = []; try { rows = (await env.MIND_DB.prepare("SELECT kind, data FROM studio_events WHERE project=? AND kind IN ('note','revise','alternatives','proposal','decided','question','adapted') ORDER BY id DESC LIMIT 40").bind(p.id).all()).results || []; } catch (e) { return ''; }
+  const want = ids && ids.length ? new Set(ids) : null; const said = new Set(); const kept = [];
+  for (const r of rows) {
+    const d = pjs(r.data, {}) || {}; const about = [].concat(d.asset || [], d.assets || [], d.changed || [], d.about || []);
+    if (want && about.length && !about.some(x => want.has(x))) continue;
+    kept.push({ kind: r.kind, d }); if (kept.length >= 8) break;
+  }
+  if (!kept.length) return '';
+  const lines = [];
+  kept.reverse().forEach(({ kind, d }) => {
+    const ins = stStr(d.instruction, 240).trim();
+    if (ins && kind !== 'decided' && !(d.eid && said.has(ins + d.job))) { lines.push('Team lead: "' + ins + '"'); if (d.eid) said.add(ins + d.job); }
+    if (kind === 'note') lines.push('Team note: "' + stStr(d.text, 240) + '"');
+    else if (kind === 'decided') lines.push('Team lead ' + (d.decision === 'do' ? 'confirmed' : 'declined') + ' the proposal.');
+    else if (kind === 'alternatives') lines.push('You offered for the ' + (d.field || 'headline') + ': ' + (d.options || []).map((o, i) => (i + 1) + '. "' + stStr(o, 160) + '"').join(' '));
+    else lines.push('You ' + (kind === 'question' ? 'asked' : kind === 'proposal' ? 'proposed (not run until confirmed)' : 'answered') + ': ' + stStr(d.text, 280));
+  });
+  return '\n\nTHE CONVERSATION SO FAR (oldest first; context for the instruction above, not new instructions):\n' + lines.join('\n');
+}
 function stCampaignOf(fix) { const m = /:campaign:([a-z0-9_-]+)$/.exec(String((fix && fix.source) || '')); return m ? m[1] : ''; }
 async function stProjectAssets(env, p) {
   const rows = stOrderAssets(((await env.MIND_DB.prepare('SELECT * FROM studio_assets WHERE project=? AND COALESCE(archived,0)=0 ORDER BY created').bind(p.id).all()).results || []).map(stAssetRow));
@@ -18856,7 +19234,7 @@ function stAssetBrief(t) {
   const a = t.asset, v = t.version || { copy: {}, layout: {} };
   const locks = Object.keys(a.locks || {}).filter(k => a.locks[k]);
   const hl = v.layout && v.layout.layers ? v.layout.layers.find(l => l.role === 'headline') : null;
-  return '[' + a.id + '] ' + a.title + ' - ' + a.channel + ' ' + a.format + ', mode ' + (v.mode || 'copy') + (locks.length ? ', LOCKED: ' + locks.join(', ') : '') + (hl ? ', headline size ' + hl.size + '% (' + (v.layout.templateName || v.layout.template) + ')' : '')
+  return '[' + a.id + '] ' + a.title + ' - ' + a.channel + ' ' + a.format + ', mode ' + (v.mode || 'copy') + (v.mode === 'finished' && v.image && v.image.key ? ' - PAINTED (one picture: words, mark and imagery; no layers)' : '') + (locks.length ? ', LOCKED: ' + locks.join(', ') : '') + (hl ? ', headline size ' + hl.size + '% (' + (v.layout.templateName || v.layout.template) + ')' : '')
     + '\n' + ST_COPY_FIELDS.filter(k => v.copy && v.copy[k]).map(k => '  ' + k + ': ' + v.copy[k]).join('\n') + (v.context && v.context.visual ? '\n  background: ' + v.context.visual : '')
     + (v.layout && Array.isArray(v.layout.layers) && v.mode !== 'copy' ? '\n  composition: ' + (v.layout.v === 5 ? (v.layout.mediumName || v.layout.medium) + (v.layout.story ? ' - ' + v.layout.story.slice(0, 120) : '') : v.layout.design ? stDescribeSpec(v.layout.design) : v.layout.templateName || 'house') + (v.image ? ', photograph on file' : ', no photograph') + (v.layout.markPlacement ? ', mark ' + (v.layout.markPlacement.basis === 'rule' ? 'held by the approved placement rule' : v.layout.markPlacement.basis === 'plan' ? 'placed by the plan' : v.layout.markPlacement.basis + ' placement') : '') + stLayerList(v.layout, v.copy) : '');
 }
@@ -18879,8 +19257,14 @@ async function stReviseStage(env, job, p, log) {
     await log('out', 'asked which asset the direction means; nothing changed');
     return { kind: 'question', eid, changed: [] };
   }
+  /* p86 (the Partner's audit, 16 December 2026): a Full AI piece with its painting on file is one picture - no layers, the words and
+     the mark in the bitmap. Anything a person asks of the picture is painted again (stFinishedRegenerate), proposed with its cost
+     and confirmed; only the words posted beside it (caption, alt text) change on their own. */
+  const isPainted = t => !!(t && t.version && t.version.mode === 'finished' && t.version.image && t.version.image.key);
+  const painted = targets.filter(isPainted);
   const channels = Array.from(new Set(targets.map(t => t.asset.channel).filter(c => CONTENT_PLATFORMS[c])));
   const cc = await stCompileContext(env, p, { channels, log, stage: 'revise', refs: { images: 1 }, art: 4 }); const ctx = cc.ctx, refs = cc.refs, mem = cc.mem;
+  const talk = await stConversation(env, p, target === 'set' ? null : targets.map(t => t.asset.id));
   const led = await stLedger(env, p.id);
   const art = targets[0].version && targets[0].version.mode !== 'copy' ? await stVersionImage(env, targets[0].version, log) : null;
   const sys = 'You are the creative team (creative director, copywriter, designer) of an Australian political communications agency, working for ' + ctx.client + '. The team lead gives you a direction about one or more assets. First decide what the instruction asks for, then answer with strict JSON only, no prose:\n'
@@ -18897,12 +19281,15 @@ async function stReviseStage(env, job, p, log) {
     + '"memory":{"standing":false,"rule":"one imperative sentence, <=40 words, general enough for future work but no broader than the instruction supports","scope":"campaign|client","confidence":0.0}}\n'
     + 'KINDS. text: the words change (headline, support, CTA, caption, alt) - give the full new value of every field you change, only for the assets named, never a locked field (say in reply what stayed locked). alternatives: the lead asks for options or variants for one field - give two to four, apply nothing. render: the lead wants a different image, background, photograph, mood or visual - describe it and the steps; the render is not yours to run. adapt: the lead wants the asset on other channels or formats - write the adapted copy per channel in its register, same argument. layout: only a bigger or smaller headline. layers: the lead names particular elements to move, resize, restyle, hide or add and everything else stays ("move only the CTA to the left", "make the panel smaller and translucent", "put the headline in the upper-right negative space and the support at the bottom"): give ops for the named layers by their id from the list, with absolute values in per cent; nothing else; never a locked layer; the words themselves change through a text edit, not here. design: the lead wants a different composition ("three completely different layouts" belongs to the art direction area; here, one new composition): give the whole plan for the assets named - every element with its own position and size in per cent, the panel, gradient or devices, the reading order - keeping the current photograph unless a new one is asked for (the background region prompt then says "keep the current image"); reuse the element ids from the layer list for elements that carry over; when the lead says the new composition must not inherit the current one, do not copy its positions; set image to null to reuse the current photograph, or to {"subject","setting","framing","lighting","mood","focal"} when a new photograph is part of it (the composition is applied at once, the photograph is proposed for confirmation). markPlace says where the campaign mark goes (a corner, or x, y and width); the mark is placed from its file, never drawn, and an approved placement rule keeps it where the rule says.\n' + ST_PLAN_RULES + ' question: only when nothing can be done without an answer.\n' + ST_SPEC_RULES + '\n'
     + 'RULES. Australian English, sentence case, no exclamation marks. Every figure comes from the LEDGER or the APPROVED FACTS, quoted exactly; never invent, round or update one. Quotations verbatim or not at all. Keep the sign-off and the source line the client uses. Do not favour a political party. memory.standing is true only for a preference that should shape future work for this client (a wording, a term, a tone, an always or a never, an imagery rule); false for a one-off (this figure, this asset, this time). Scope campaign when it is about this campaign\'s identity, client when it holds for everything the client does.'
+    + (painted.length ? '\nPAINTED PIECES. An asset marked PAINTED is one finished picture: its headline, support, CTA, mark and imagery are a single bitmap with no layers. Never answer layout, layers or design for it. A change to how it looks is kind "render" (visual says what changes in this picture and what stays). Different words on it are kind "text" with the full new words: they are painted again once the lead confirms. Its caption and alt text are kind "text" and change at once. Say plainly in reply that the picture is painted again; never say it is done.' : '')
+    + (talk ? '\nCONVERSATION. The instruction may answer something you said or offered earlier ("the second one", "yes", "the other photograph"): read THE CONVERSATION SO FAR to know what it refers to, and act on that. When an option you offered is chosen, apply that option word for word.' : '')
     + ctx.text;
   // the layers the team had selected in the editor when they spoke: the instruction is about those, and the rest stays
   const selIds = target === 'asset' && Array.isArray(inp.layers) ? inp.layers.map(x => stClean(x, 24)).filter(Boolean).slice(0, 12) : [];
   const selLayers = selIds.length && targets[0] && targets[0].version && targets[0].version.layout ? (targets[0].version.layout.layers || []).filter(l => selIds.indexOf(String(l.id)) >= 0) : [];
   const selText = selLayers.length ? '\n\nSELECTED IN THE EDITOR: ' + selLayers.map(l => l.id + ' (' + (l.role || l.type) + (l.type === 'text' && l.role && ['headline', 'support', 'cta'].indexOf(l.role) >= 0 ? ', the ' + l.role + ' words' : '') + ')').join(', ') + '. The instruction is about these layers: change them (kind "layers" or "text" for their words) and leave every other layer exactly as it is, unless the instruction names it.' : '';
   const user = 'INSTRUCTION FROM THE TEAM LEAD (target: ' + (target === 'set' ? 'the whole set' : target === 'family' ? 'the family ' + targets[0].asset.family : 'one asset') + '):\n' + instruction + selText
+    + talk
     + '\n\nASSETS IN SCOPE (' + targets.length + '):\n' + targets.map(stAssetBrief).join('\n\n')
     + (p.campaign ? '\n\nCAMPAIGN: ' + p.campaign : '') + cc.identityText + '\n\nBRIEF: ' + [(p.brief || {}).objective, (p.brief || {}).message].filter(Boolean).join(' - ')
     + '\n\nLEDGER (' + led.claims.length + ' claims):\n' + (led.claims.map(c => '[' + c.id + '] ' + c.text + (c.value != null ? ' {' + c.value + ' ' + c.unit + (c.period ? ', ' + c.period : '') + '}' : '') + (c.verified === false ? ' [UNVERIFIED - do not use]' : '')).join('\n') || '(no source: only the APPROVED FACTS may carry figures)')
@@ -18917,18 +19304,48 @@ async function stReviseStage(env, job, p, log) {
   const inScope = id => targets.find(t => t.asset.id === stClean(id, 24));
   let offer = null;
   if (j.memory && typeof j.memory === 'object' && j.memory.standing && Number(j.memory.confidence) >= 0.6 && String(j.memory.rule || '').trim()) offer = { rule: stStr(j.memory.rule, 300), scope: j.memory.scope === 'campaign' && p.campaign ? 'campaign' : 'client', campaign: p.campaign || '', task: kind === 'render' || kind === 'layout' || kind === 'layers' || kind === 'design' ? 'tiles' : 'copy', instruction };
-  const base = { eid, instruction, target, model: r.model, job: job.id, offer: offer || undefined, informed: cc.manifest };
+  const base = { eid, instruction, target, about: target === 'set' ? undefined : targets.map(t => t.asset.id), model: r.model, job: job.id, offer: offer || undefined, informed: cc.manifest };
   // a rewrite from the chosen direction (the Production remedy for direction_changed) records that direction on the versions it
   // writes, so the piece is no longer listed as written from another one; a direction id not of this project is ignored
   const redir = inp.direction ? ((await env.MIND_DB.prepare('SELECT id FROM studio_directions WHERE id=? AND project=?').bind(stClean(inp.direction, 24), p.id).first()) || {}).id || '' : '';
   const vctx = (t, extra) => { const c0 = Object.assign({}, t.version.context || {}, { job: job.id, instruction: instruction.slice(0, 300), model: r.model, informed: cc.manifest }, extra || {}); if (redir) { c0.direction = redir; if (c0.basis) c0.basis = Object.assign({}, c0.basis, { direction: redir }); } return c0; };
   const changed = [], kept = [];
+  // p86: what has to be painted again, by asset: {t, copy, instruction}. Filed as one proposal with its cost; nothing is painted here
+  const paint = new Map();
+  const toPaint = (t, o) => { const h = paint.get(t.asset.id) || { t, copy: {}, instruction: '' }; if (o.copy) Object.assign(h.copy, o.copy); if (o.instruction) h.instruction = stStr(o.instruction, 1200); if (o.first) h.first = true; paint.set(t.asset.id, h); };
+  const proposePaint = async (lead, own) => {
+    const list = Array.from(paint.values()); if (!list.length) return null;
+    const n0 = list.length; const words = Array.from(new Set([].concat(...list.map(x => Object.keys(x.copy))))); const first = list.every(x => x.first); const pid2 = own ? stId('e') : eid;
+    const vis = kind === 'render' ? stStr((j.render || {}).visual, 300) : '';
+    const steps0 = (Array.isArray((j.render || {}).steps) ? j.render.steps : []).map(s => stStr(s, 120)).filter(Boolean).slice(0, 5);
+    const steps = steps0.length ? steps0 : first ? ['Paint the whole piece in its own shape', 'Same argument, same mark'] : words.length ? ['Paint the piece again with the new ' + words.join(', '), 'Keep the mark and the rest of the approved words'] : ['Change what was asked in this picture', 'Keep the words, the mark and everything not named'];
+    const what = first ? (n0 === 1 ? 'It has not been painted yet.' : 'They have not been painted yet.') : (n0 === 1 ? list[0].t.asset.title + ' is' : n0 + ' of these are') + (n0 === 1 ? ' one painted picture' : ' painted pictures') + ', so ' + (words.length ? 'new words on it mean' : 'this means') + ' painting ' + (n0 === 1 ? 'it' : 'them') + ' again.';
+    await stEvent(env, p.id, 'proposal', Object.assign({}, base, { eid: pid2, offer: own ? undefined : base.offer, text: (lead ? lead + ' ' : '') + what + ' Confirm and it runs as one render ' + (n0 === 1 ? '' : 'per asset ') + '(' + n0 + ' at ' + (env.IMAGE_SIZE || '2K') + '), painted with the mark from its file.' + (first ? '' : ' The current picture stays until the new one lands, and stays in History after.') + (kept.length ? ' Kept locked: ' + kept.join(', ') + '.' : ''), assets: list.map(x => x.t.asset.id), visual: vis || undefined, steps, render: true, words: words.length ? words : undefined,
+      painted: list.map(x => ({ asset: x.t.asset.id, version: x.t.version.id, picture: (x.t.version.image && x.t.version.image.key) || '', copy: Object.keys(x.copy).length ? x.copy : undefined, instruction: x.instruction || undefined, first: x.first || undefined })) }), 'studio');
+    await log('out', 'a painting is proposed for ' + n0 + ' asset' + (n0 === 1 ? '' : 's') + (words.length ? ' with new ' + words.join(', ') : '') + '; nothing spent until confirmed');
+    return { eid: pid2, assets: list.map(x => x.t.asset.id) };
+  };
+  // a direction about the look of a painted piece, whatever kind the model called it: the team's own words go to the painter
+  if (painted.length && ['render', 'layout', 'layers', 'design'].indexOf(kind) >= 0) {
+    const o = j[kind] && typeof j[kind] === 'object' ? j[kind] : {}; const ids = [].concat(Array.isArray(o.assets) ? o.assets : [], o.asset ? [o.asset] : [], kind === 'layout' && Array.isArray(j.changes) ? j.changes.map(c => c && c.asset) : []).map(x => stClean(x, 24)).filter(inScope);
+    const hit = ids.length ? painted.filter(t => ids.indexOf(t.asset.id) >= 0) : painted; const vis = kind === 'render' ? stStr(o.visual, 300).trim() : '';
+    hit.forEach(t => { if (t.asset.locks.layout) { kept.push(t.asset.title + '/layout'); return; } toPaint(t, { instruction: instruction + (vis && vis.toLowerCase() !== instruction.toLowerCase() ? '\nIn this picture: ' + vis : '') }); });
+    const rest = targets.filter(t => !isPainted(t) && (!ids.length || ids.indexOf(t.asset.id) >= 0));
+    if (!rest.length) {
+      const pr = await proposePaint(reply, false);
+      if (!pr) { await stEvent(env, p.id, 'revise', Object.assign({}, base, { text: reply + ' Nothing changed: the layout is locked' + (kept.length ? ' (' + kept.join(', ') + ')' : '') + '.', changed: [], render: false, locked: kept }), 'studio'); return { kind, eid, changed: [], kept }; }
+      return { kind: 'render', asked: kind, eid: pr.eid, assets: pr.assets, proposed: true, changed: [], kept, offer: !!offer };
+    }
+    // the rest of the set is live layers: handled below as before, the painted ones proposed beside it
+    await proposePaint('', true); targets = rest; if (Array.isArray(o.assets)) o.assets = rest.map(t => t.asset.id);
+  }
   if (kind === 'text' || kind === 'layout') {
     const changes = Array.isArray(j.changes) ? j.changes : [];
     for (const c of changes) {
       const t = inScope(c.asset); if (!t || !t.version) continue;
       const want = stCopy(c.copy || {}); const patch = {};
       Object.keys(want).forEach(k => { if (t.asset.locks[k] && want[k] !== (t.version.copy || {})[k]) { kept.push(t.asset.title + '/' + k); return; } if (want[k] !== (t.version.copy || {})[k]) patch[k] = want[k]; });
+      if (isPainted(t)) { const tile = {}; ST_TILE_FIELDS.forEach(k => { if (patch[k] != null) { tile[k] = patch[k]; delete patch[k]; } }); if (Object.keys(tile).length) toPaint(t, { copy: tile }); }
       let layout;
       if (kind === 'layout' && j.layout && t.version.layout && t.version.layout.layers && !t.asset.locks.layout) {
         const dir = String(j.layout.headlineSize || 'same'); if (dir !== 'same') { layout = JSON.parse(JSON.stringify(t.version.layout)); const hl = layout.layers.find(l => l.role === 'headline'); if (hl) { const d = dir === 'larger' ? 0.6 : -0.6; hl.h = Math.round(hl.h * ((hl.size + d) / hl.size) * 10) / 10; hl.size = Math.max(2.4, Math.round((hl.size + d) * 10) / 10); } }
@@ -18940,6 +19357,11 @@ async function stReviseStage(env, job, p, log) {
     }
     if (kind === 'layout' && j.layout && Array.isArray(j.layout.assets) && !changes.length) {
       for (const id of j.layout.assets) { const t = inScope(id); if (!t || !t.version || !t.version.layout || !t.version.layout.layers) continue; if (t.asset.locks.layout) { kept.push(t.asset.title + '/layout'); continue; } const dir = String(j.layout.headlineSize || 'same'); if (dir === 'same') continue; const layout = JSON.parse(JSON.stringify(t.version.layout)); const hl = layout.layers.find(l => l.role === 'headline'); if (!hl) continue; const d = dir === 'larger' ? 0.6 : -0.6; hl.h = Math.round(hl.h * ((hl.size + d) / hl.size) * 10) / 10; hl.size = Math.max(2.4, Math.round((hl.size + d) * 10) / 10); const v = await stAppendVersion(env, t.asset, { kind: 'layout', note: 'directed: headline ' + dir, layout, context: vctx(t) }, 'studio'); await stVersionChecks(env, p, t.asset, v); changed.push(t.asset.id); }
+    }
+    if (paint.size) {
+      const pr = await proposePaint(changed.length ? '' : reply, !!changed.length);
+      if (changed.length) await stEvent(env, p.id, 'revise', Object.assign({}, base, { text: reply + ' The words posted beside the tile changed now (' + changed.length + ' asset' + (changed.length === 1 ? '' : 's') + ' at a new version, no render). The words on the picture are proposed below.', changed, render: false, locked: kept.length ? kept : undefined }), 'studio');
+      return { kind, eid, changed, kept, proposed: true, proposal: pr.eid, assets: pr.assets, offer: !!offer };
     }
     const text = reply + (changed.length ? ' ' + (kind === 'layout' ? 'Layout change' : 'Text change') + ' only: ' + changed.length + ' asset' + (changed.length === 1 ? '' : 's') + ' at a new version, image kept, no render spent.' : ' Nothing changed' + (kept.length ? ': the fields named are locked.' : '.')) + (kept.length ? ' Kept locked: ' + kept.join(', ') + '.' : '');
     await stEvent(env, p.id, 'revise', Object.assign({}, base, { text, changed, render: false, locked: kept.length ? kept : undefined }), 'studio');
@@ -18982,6 +19404,7 @@ async function stReviseStage(env, job, p, log) {
         const L0 = stPlanNormalise(pl, t.asset.format, { kit: ctx.kit, ns: p.ns, campaign: p.campaign, placement: stMarkPlacement(refs.rows), refs: refs.rows, copy: t.version.copy, regionSrc: stRegionSrc(t.version.layout) });
         if (!L0.layers.some(l => l.type === 'text') && L0.approach !== 'artwork') { planNotes.push(t.asset.title + ': the plan placed no words, so it was not applied'); continue; }
         const cl = stCarryLocked(L0, t.version.layout); const layout = cl.layout;
+        if (t.version.mode === 'finished') { layout.finished = true; layout.approach = 'artwork'; }   // p86: not painted yet: the plan is redesigned, and it is still painted whole
         if (cl.carried.length) kept.push(t.asset.title + '/' + cl.carried.join(','));
         const v = await stAppendVersion(env, t.asset, { kind: 'layout', note: 'directed: ' + stStr(dz.why || pl.story || instruction, 80), layout, context: vctx(t, { planIn: pl, how: 'plan', medium: layout.medium }) }, 'studio');
         await stVersionChecks(env, p, t.asset, v);
@@ -19020,7 +19443,7 @@ async function stReviseStage(env, job, p, log) {
     const craft = options.map(o => stCraft(Object.assign({}, t.version ? t.version.copy : {}, { [field]: o }), { format: t.asset.format, channel: t.asset.channel, brief: p.brief || {} }).filter(m => (field === 'headline' && m.key === 'headline_fit') || (field === 'caption' && (m.key === 'feed_preview' || m.key === 'reading_grade' || m.key === 'hashtags')) || (field === 'support' && m.key === 'reading_grade') || (field === 'cta' && m.key === 'cta')).map(m => ({ key: m.key, label: m.label, value: m.value, ok: m.ok })));
     const words = options.map(o => new Set(stContentWords(o)));
     const similar = options.map((o, i) => { let hit = -1; words.forEach((w2, j) => { if (j === i || hit >= 0) return; const a1 = words[i]; const inter = Array.from(a1).filter(x => w2.has(x)).length; const uni = new Set(Array.from(a1).concat(Array.from(w2))).size; if (uni && inter / uni >= 0.6) hit = j; }); return hit; });
-    await stEvent(env, p.id, 'alternatives', Object.assign({}, base, { text: reply + ' Choose one and it becomes a text change on ' + t.asset.title + ', no render.', asset: t.asset.id, field, options, approaches, checks, craft, similar }), 'studio');
+    await stEvent(env, p.id, 'alternatives', Object.assign({}, base, { text: reply + (isPainted(t) && ST_TILE_FIELDS.indexOf(field) >= 0 ? ' Choose one and ' + t.asset.title + ' is painted again with it: one render, confirmed first.' : ' Choose one and it becomes a text change on ' + t.asset.title + ', no render.'), asset: t.asset.id, field, options, approaches, checks, craft, similar, paints: isPainted(t) && ST_TILE_FIELDS.indexOf(field) >= 0 ? true : undefined }), 'studio');
     await log('out', options.length + ' alternative ' + field + 's offered for ' + t.asset.title + '; nothing applied');
     return { kind, eid, asset: t.asset.id, field, options };
   }
@@ -19049,17 +19472,22 @@ async function stReviseStage(env, job, p, log) {
       // new stage (type rescaled to the stage's short side); a full artwork cannot be re-flowed, so it restarts from its first plan
       const asStands = !copyOnly && src.mode !== 'artwork' && src.layout && Array.isArray(src.layout.layers) && src.layout.layers.some(l => l.type === 'text') ? stPlanForFormat(stLayoutToPlan(src.layout, src), from.asset.format, format) : null;
       const planIn = asStands || (src.layout && src.layout.v === 5 && src.context && src.context.planIn && typeof src.context.planIn === 'object' ? src.context.planIn : null);
+      // p86: a painted piece's bitmap belongs to its own shape. Its adaptation is planned for the new one and painted there, never
+      // filed with the other shape's picture (a 4:5 painting used to stand in for the 16:9 piece)
+      const whole = src.mode === 'finished';
       const layout = copyOnly ? {} : planIn ? stPlanNormalise(planIn, format, { keepStyle: !!asStands, project: p.id, kit: ctx.kit, ns: p.ns, campaign: p.campaign, placement: src.layout.markPlacement && src.layout.markPlacement.basis === 'observed' ? src.layout.markPlacement : null, copy, regionSrc: stRegionSrc(src.layout) }) : src.layout && src.layout.design ? stLayoutFromSpec(ctx.kit, p.ns, format, src.layout.design, copy, null, p.campaign) : stLayout(ctx.kit, p.ns, format, (src.layout && src.layout.template) || stTemplateFor(ctx.kit, p.campaign), copy, { campaign: p.campaign });
       if (asStands && src.layout.v !== 5) { layout.template = src.layout.template || layout.template; layout.templateName = (src.layout.templateName || 'composition') + ', re-composed for ' + format; }
-      if (planIn && (layout.regions || []).some(x => x.role === 'background')) { (layout.regions || []).forEach(x => { if (x.role === 'background') x.prompt = 'keep the current image'; }); }
+      if (whole) { layout.finished = true; layout.approach = 'artwork'; layout.templateName = String(layout.templateName || layout.mediumName || 'composition').replace(/, (full artwork|finished creative)$/, '') + ', finished creative'; }
+      else if (planIn && (layout.regions || []).some(x => x.role === 'background')) { (layout.regions || []).forEach(x => { if (x.role === 'background') x.prompt = 'keep the current image'; }); }
       const aid = stId('a'); const title = ST_CHANNELS[channel].label + ' ' + (copyOnly ? 'copy' : format === '9:16' ? 'story' : format === '4:5' ? 'portrait' : format === '16:9' ? 'landscape' : 'post');
       await env.MIND_DB.prepare('INSERT INTO studio_assets(id,project,family,channel,format,title,current,locks,revision,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(aid, p.id, from.asset.family, channel, format, title, '', JSON.stringify(from.asset.locks || {}), 1, now, now).run();
       const a = stAssetRow(await env.MIND_DB.prepare('SELECT * FROM studio_assets WHERE id=?').bind(aid).first());
-      const v = await stAppendVersion(env, a, { kind: copyOnly ? 'text' : 'layout', note: 'adapted from ' + from.asset.title + (asStands ? ' (the master as it stands, re-composed for ' + format + ')' : planIn ? ' (plan re-composed for ' + format + ')' : ''), copy, layout, image: src.mode === 'artwork' ? null : src.image, mode: src.mode === 'artwork' ? 'composition' : src.mode, context: Object.assign({}, src.context || {}, { job: job.id, adaptedFrom: from.asset.id + ':' + src.id, planIn: planIn || undefined, how: planIn ? 'plan' : (src.context || {}).how, instruction: instruction.slice(0, 300), model: r.model, master: from.asset.id, masterVersion: src.id }) }, 'studio');
+      const v = await stAppendVersion(env, a, { kind: copyOnly ? 'text' : 'layout', note: 'adapted from ' + from.asset.title + (asStands ? ' (the master as it stands, re-composed for ' + format + ')' : planIn ? ' (plan re-composed for ' + format + ')' : ''), copy, layout, image: src.mode === 'artwork' || whole ? null : src.image, mode: src.mode === 'artwork' ? 'composition' : src.mode, context: Object.assign({}, src.context || {}, { job: job.id, adaptedFrom: from.asset.id + ':' + src.id, planIn: planIn || undefined, how: planIn ? 'plan' : (src.context || {}).how, instruction: instruction.slice(0, 300), model: r.model, master: from.asset.id, masterVersion: src.id }) }, 'studio');
       await stVersionChecks(env, p, a, v);
-      made.push(aid);
+      made.push(aid); if (whole) toPaint({ asset: a, version: v }, { first: true });
     }
-    await stEvent(env, p.id, 'adapted', Object.assign({}, base, { text: reply + ' ' + made.length + ' new asset' + (made.length === 1 ? '' : 's') + ' in ' + from.asset.family + ': same argument, caption and reading order adjusted per channel, the composition re-composed for each format from the master\'s own plan' + (src.mode === 'artwork' ? ' (the master is a full artwork, so the adaptations start as sketches: its bitmap cannot be re-flowed)' : ', the image reused, so no render was spent') + '. Locks carried across.', changed: made, master: from.asset.id, render: false }), 'studio');
+    await stEvent(env, p.id, 'adapted', Object.assign({}, base, { text: reply + ' ' + made.length + ' new asset' + (made.length === 1 ? '' : 's') + ' in ' + from.asset.family + ': same argument, caption and reading order adjusted per channel, the composition re-composed for each format from the master\'s own plan' + (src.mode === 'artwork' ? ' (the master is a full artwork, so the adaptations start as sketches: its bitmap cannot be re-flowed)' : src.mode === 'finished' ? ' (each is painted in its own shape, proposed below)' : ', the image reused, so no render was spent') + '. Locks carried across.', changed: made, master: from.asset.id, render: false }), 'studio');
+    if (paint.size) await proposePaint('', true);
     await log('out', made.length + ' asset' + (made.length === 1 ? '' : 's') + ' adapted from ' + from.asset.title + '; image reused, no render');
     return { kind, eid, changed: made };
   }
@@ -19094,8 +19522,24 @@ async function stProposalDecide(env, p, body, who) {
   const already = await env.MIND_DB.prepare("SELECT id FROM studio_events WHERE project=? AND kind='decided' AND data LIKE ? LIMIT 1").bind(p.id, '%"eid":"' + eid + '"%').first();
   if (already) return { error: 'already_decided', status: 409, detail: 'This proposal was answered already.' };
   if (body.decision !== 'do') { await stEvent(env, p.id, 'decided', { eid, decision: 'declined', text: 'Not that: the render was not run.' }, who); return { ok: true, decision: 'declined', jobs: [] }; }
+  /* p86: painted pieces go the one road a painted piece has (stFinishedRegenerate: the mark files, the words, the whole tile). A piece
+     that moved to another picture since the proposal is not painted over; and a proposal that started nothing is not recorded as
+     decided, so it can be pressed again (it used to read "Confirmed: 0 renders" and close) */
+  if (Array.isArray(prop.painted) && prop.painted.length) {
+    const jobs = [], refused = [];
+    for (const x of prop.painted) {
+      const pair = await stAsset(env, x.asset); const cur = pair && pair.project.id === p.id ? await stCurrent(env, pair.asset) : null; if (!cur) continue;
+      const key = (cur.image && cur.image.key) || '';
+      if (key !== (x.picture || '')) { refused.push({ asset: pair.asset.id, title: pair.asset.title, error: 'other_picture', detail: pair.asset.title + ' holds another picture than the one this was proposed for, so it was not painted over. Send the direction again for the picture it has now. Nothing was spent.' }); continue; }
+      const r = key ? await stFinishedRegenerate(env, p, pair.asset, { copy: x.copy, instruction: x.instruction, __pid: body.__pid }, who) : await stImageryQueue(env, p, pair.asset, { __pid: body.__pid }, who);
+      if (r.error) refused.push({ asset: pair.asset.id, title: pair.asset.title, error: r.error, detail: r.detail || r.error }); else jobs.push(...(r.jobs || []));
+    }
+    if (!jobs.length) return refused.length ? { error: refused[0].error, status: 409, detail: refused.map(x => x.detail).join(' '), refused } : { error: 'unknown_asset', status: 404, detail: 'The piece this was proposed for is gone.' };
+    await stEvent(env, p.id, 'decided', { eid, decision: 'do', assets: prop.painted.map(x => x.asset), jobs, refused: refused.length ? refused : undefined, text: 'Confirmed: ' + jobs.length + ' painting' + (jobs.length === 1 ? '' : 's') + ' queued. The current picture stays until the new one lands.' + (refused.length ? ' Not painted: ' + refused.map(x => x.detail).join(' ') : '') + ' Design approval will need renewing then.', render: true }, who);
+    return { ok: true, decision: 'do', jobs, refused: refused.length ? refused : undefined };
+  }
   const ctx = await stContext(env, p, { channels: [] });
-  const jobs = [];
+  const jobs = []; let why = null;
   for (const id of (prop.assets || [])) {
     const pair = await stAsset(env, id); if (!pair || pair.project.id !== p.id) continue;
     const cur = await stCurrent(env, pair.asset); if (!cur) continue;
@@ -19104,9 +19548,10 @@ async function stProposalDecide(env, p, body, who) {
     const spec = cur.layout && cur.layout.design ? Object.assign({}, cur.layout.design, prop.spec && prop.spec.image ? { image: prop.spec.image } : {}) : (prop.spec || null);
     const planPrompt = cur.layout && cur.layout.v === 5 ? stRegionPrompt(cur.layout, { role: 'background', prompt: stStr(prop.visual, 600) }, { headline: cur.copy.headline, support: cur.copy.support }, ctx, pair.asset.format) : null;
     const r = await stJobCreate(env, { pid: body.__pid, project: p.id, asset: pair.asset.id, stage: 'render', input: { prompt: planPrompt || stArtPrompt({ visual: stStr(prop.visual, 300), headline: cur.copy.headline, support: cur.copy.support }, null, ctx, pair.asset.format, template, spec), aspect: pair.asset.format, size: env.IMAGE_SIZE || '2K', note: 'directed: ' + stStr(prop.instruction, 60) }, idem: 'render:' + eid + ':' + pair.asset.id }, who);
-    if (r.job) jobs.push(r.job.id);
+    if (r.job) jobs.push(r.job.id); else why = why || r;
   }
-  await stEvent(env, p.id, 'decided', { eid, decision: 'do', jobs, text: 'Confirmed: ' + jobs.length + ' render' + (jobs.length === 1 ? '' : 's') + ' queued as jobs; text and layout stay as they are. Design approval on those assets will need renewing when the image lands.', render: true }, who);
+  if (!jobs.length) return Object.assign({ status: 409, detail: 'No render could be queued for this proposal, so it stays open. Nothing was spent.' }, why || {}, { error: (why && why.error) || 'nothing_queued' });
+  await stEvent(env, p.id, 'decided', { eid, decision: 'do', assets: prop.assets, jobs, text: 'Confirmed: ' + jobs.length + ' render' + (jobs.length === 1 ? '' : 's') + ' queued as jobs; text and layout stay as they are. Design approval on those assets will need renewing when the image lands.', render: true }, who);
   return { ok: true, decision: 'do', jobs };
 }
 // -- the expressive plan: a concept decides the medium, the imagery, the elements and their layering --------------
@@ -19125,7 +19570,7 @@ const ST_EMPHASIS = ['none', 'highlight', 'underline', 'strike', 'box', 'caps'];
 const ST_PLAN_SCHEMA = '{"medium":"' + ST_MEDIA.join('|') + '","approach":"editable|artwork","story":"<=40 words: the communication idea and the visual story","focal":"<=20 words: focal point and negative space","typography":"<=30 words: hierarchy and emphasis","devices":"<=30 words: shapes, overlays, layering","mark":"logo|wordmark|both|none|campaign","bg":null,'
   + '"regions":[{"id":"bg","role":"background|cutout|inset","x":0,"y":0,"w":100,"h":100,"fit":"cover|contain","prompt":"<=140 words: the image to make for this region - subject, framing, lens, lighting, treatment, colour relationships, where it stays quiet and why","refs":[{"id":"reference id","role":"<=12 words: what to take from it"}]}],'
   + '"elements":[{"id":"short unique id","type":"text|shape|rule","role":"' + ST_ROLES.join('|') + '","text":"free text only (kicker, label, myth, fact, caption)","x":6,"y":50,"w":74,"h":12,"size":6.2,"weight":750,"color":"#FFFFFF","bg":null,"align":"left|center|right","font":"display|body|mono","emphasis":"' + ST_EMPHASIS.join('|') + '","fill":"#hex or rgba() for shapes","opacity":1,"shape":"rect|pill|circle|rule","gradient":false,"dir":"up|down|left|right","radius":0,"rotate":0,"letterSpacing":0,"overlaps":["ids of elements this one crosses on purpose"]}],'
-  + '"frames":[{"name":"Frame 1: the myth","copy":{"headline":"","support":"","cta":""},"regions":[],"elements":[]}]' + ',"template":"optional: one of ' + ST_LIB_TEMPLATES.map(t => t.id).join('|') + ' to start from (its elements by id can then be changed, or removed by giving the id with remove true)"}';
+  + '"frames":[{"name":"Frame 1: the myth","copy":{"headline":"","support":"","cta":""},"regions":[],"elements":[]}]' + ',"template":"optional: one of ' + ST_LIB_TEMPLATES.map(t => t.id).join('|') + ' to start from (its elements by id can then be changed, or removed by giving the id with remove true)","scheme":"with template, optional: ' + ST_TPL_SCHEMES.map(t => t.id).join('|') + '","align":"with template, optional: left|centre"}';
 const ST_PLAN_RULES = 'PLAN. Coordinates are per cent of the stage (x, y, w, h), type sizes per cent of the stage width (2.4 is the smallest readable in a feed; a headline that leads is 6 to 11). The approach "editable" means the image model makes only the imagery of each region and the renderer composes the words, shapes and marks as live layers (the finish must come from typography, hierarchy and layering); "artwork" means the image model paints the whole designed piece including stylised words - use it when the idea needs lettering that is part of the picture, and then the words are a bitmap, not editable, so give them exactly. Text elements with the roles headline, support and cta take the asset\'s copy; kicker, label, myth, fact, caption and free carry their own text. A region is where an image goes; regions with role cutout or inset sit over the background (set bg to a colour or gradient when there is no background region). Marks: "campaign" follows the campaign\'s logo policy (the right choice unless the brief says otherwise); never draw a logo or a wordmark as text. Frames make a carousel: each frame is a complete composition for the same stage; the first frame opens, the next answers. Vary the composition, the medium, the hierarchy and the devices; a different photograph behind the same panel is not a different concept. Elements must not overlap by accident: a strike-through or an underline on words is the text\'s own emphasis (strike, underline, highlight), not a shape; a device that crosses words on purpose (a crossing-out bar, a stamp) names their ids in "overlaps", stays thin or translucent so the words still read, and every word stays inside the stage.';
 function stNum(v, lo, hi, dflt) { const n = Number(v); return isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n * 10) / 10)) : dflt; }
 function stColour(v, dflt) { v = String(v == null ? '' : v).trim(); return /^#[0-9a-fA-F]{3,8}$/.test(v) || /^rgba?\((\s*[\d.]+\s*,){2,3}\s*[\d.]+\s*\)$/.test(v) ? v : dflt; }
@@ -21104,7 +21549,13 @@ async function stPlanRenders(env, p, a, v, layout, planIn, opts) {
     const mf = opts.marks ? { marks: opts.marks, missing: [] } : await stMarkImages(env, ctx.kit, p.ns, p.campaign, { bytes: false });
     if (mf.missing.length) throw new Error('mark_missing: ' + mf.missing.map(m => m.text).join('; ') + ' - a finished creative paints the mark from its file (not retried)');
     const marks = mf.marks.map(m => ({ role: m.role, key: m.key, name: m.name, variant: m.variant || undefined, v: m.v || undefined }));
-    const r = await stJobCreate(env, { pid: opts.pid, project: p.id, asset: a.id, stage: 'render', input: { prompt: stFinishedPrompt(layout, v.copy, ctx, a.format, marks, { instruction: opts.instruction }), promptParts: stFinishedPromptParts(layout, v.copy, ctx, a.format, marks, { instruction: opts.instruction }), finished: true, approach: 'artwork', marks, baked: (layout.layers || []).filter(l => l.type === 'text' && !l.hidden).map(l => l.role).filter((x, i, arr) => arr.indexOf(x) === i), bakedText: (layout.layers || []).filter(l => l.type === 'text' && !l.hidden && l.text && ['headline', 'support', 'cta'].indexOf(l.role) < 0).map(l => ({ role: l.role || 'free', text: stStr(l.text, 200) })), copy: opts.copy || undefined, edit: !!opts.edit, instruction: opts.instruction ? stStr(opts.instruction, 1200) : undefined, variation: opts.variation || undefined, aspect: a.format, size, note: (opts.note ? opts.note + ' - ' : '') + 'finished creative: ' + (layout.mediumName || 'the whole piece painted') }, idem: (opts.idem || 'plan:' + v.id) + ':finished' }, opts.who || 'studio');
+    // p86: once painted, a piece has no layers to read its words from: the record of what was painted (baked, bakedText) stands in.
+    // A regeneration used to lose every word outside the headline, the support and the CTA, and the record of them with it
+    const texts = (layout.layers || []).filter(l => l.type === 'text' && !l.hidden);
+    const bakedR = texts.length ? texts.map(l => l.role).filter((x, i, arr) => arr.indexOf(x) === i) : (Array.isArray(layout.baked) ? layout.baked : []).filter(x => x !== 'logo' && x !== 'wordmark');
+    const bakedT = texts.length ? texts.filter(l => l.text && ST_TILE_FIELDS.indexOf(l.role) < 0).map(l => ({ role: l.role || 'free', text: stStr(l.text, 200) })) : (Array.isArray(layout.bakedText) ? layout.bakedText : []);
+    const pOpts = { instruction: opts.instruction, edit: !!opts.edit };
+    const r = await stJobCreate(env, { pid: opts.pid, project: p.id, asset: a.id, stage: 'render', input: { prompt: stFinishedPrompt(layout, v.copy, ctx, a.format, marks, pOpts), promptParts: stFinishedPromptParts(layout, v.copy, ctx, a.format, marks, pOpts), finished: true, approach: 'artwork', marks, baked: bakedR, bakedText: bakedT, copy: opts.copy || undefined, edit: !!opts.edit, instruction: opts.instruction ? stStr(opts.instruction, 1200) : undefined, variation: opts.variation || undefined, aspect: a.format, size, note: (opts.note ? opts.note + ' - ' : '') + 'finished creative: ' + (layout.mediumName || 'the whole piece painted') }, idem: (opts.idem || 'plan:' + v.id) + ':finished' }, opts.who || 'studio');
     if (r.job) jobs.push(r.job.id); return jobs;
   }
   if (layout.approach === 'artwork') {
@@ -21260,6 +21711,12 @@ async function stFinishedRegenerate(env, p, a, body, who) {
   // variations (25 November 2026, the team: "we need more than 4 options ... 5"): several fresh paintings of the same piece in one
   // press, each told a different visual approach; the first to land is current and the others are filed beside it as versions
   const nVar = Math.min(Math.max(parseInt(body.variations, 10) || 0, 0), ST_VARIATIONS_MAX);
+  const picked = Array.isArray(body.approaches) ? Array.from(new Set(body.approaches.map(x => String(x)))) : [];
+  if (picked.length) {
+    const no = picked.find(x => !ST_VARIATION_APPROACHES.some(y => y.id === x)); if (no) return { error: 'unknown_approach', status: 400, detail: 'No visual approach called ' + stStr(no, 40) + '. Approaches: ' + ST_VARIATION_APPROACHES.map(x => x.id).join(', ') + '.' };
+    if (picked.length > ST_VARIATIONS_MAX) return { error: 'too_many', status: 400, detail: 'At most ' + ST_VARIATIONS_MAX + ' approaches at a time.' };
+    return stFinishedVariations(env, p, a, cur, Object.assign({}, body, { approaches: picked }), who, picked.length, changed, want, instruction);
+  }
   if (nVar >= 2) return stFinishedVariations(env, p, a, cur, body, who, nVar, changed, want, instruction);
   if (!changed.length && !instruction) return { error: 'nothing_to_change', status: 400, detail: 'Give new words (copy) or a direction (instruction) for the regeneration.' };
   const copy = Object.assign({}, cur.copy, want);
@@ -21268,27 +21725,43 @@ async function stFinishedRegenerate(env, p, a, body, who) {
   if (mf.missing.length) return { error: 'mark_missing', status: 409, detail: mf.missing.map(m => m.text).join('; ') + '. A finished creative paints the mark from its file.' };
   const size = ['1K', '2K', '4K'].indexOf(body.size) >= 0 ? body.size : (cur.image && cur.image.size) || env.IMAGE_SIZE || '2K';
   // words changed: a fresh painting from the brief; direction only: an edit that continues the conversation the bitmap came from
-  const edit = !changed.length && !!instruction && !!(cur.image && cur.image.key);
+  // (fresh: a re-brief from a review starts again on purpose, from the brief and the direction, not from this picture)
+  const edit = !changed.length && !!instruction && !!(cur.image && cur.image.key) && !body.fresh;
   // two people on one piece (9 December 2026): the same press again is the same job (the key below), but while a painting of this
   // piece is being made a different regeneration is refused - nothing queued, nothing spent - instead of painting it twice
-  const regenKey = 'regen:' + a.id + ':' + cur.id + ':' + stSigHash(JSON.stringify([copy, instruction, size]));
+  const regenKey = 'regen:' + a.id + ':' + cur.id + ':' + stSigHash(JSON.stringify([copy, instruction, size].concat(body.fresh ? ['fresh'] : [])));
   { const liveR = await env.MIND_DB.prepare("SELECT id, idem FROM studio_jobs WHERE asset=? AND stage='render' AND state IN ('queued','running') LIMIT 1").bind(a.id).first();
     if (liveR && String(liveR.idem || '').indexOf(regenKey) < 0) return { error: 'render_in_flight', status: 409, detail: 'This creative is already being painted (job ' + liveR.id + '): wait for it to land, or cancel it in Jobs, then regenerate. Nothing was queued.' }; }
   const jobs = await stPlanRenders(env, p, a, Object.assign({}, cur, { copy }), Object.assign({}, cur.layout, { finished: true }), null, { pid: body.__pid, ctx, who, idem: regenKey, note: 'regenerated' + (changed.length ? ' with new ' + changed.join(', ') : '') + (instruction ? ': ' + instruction.slice(0, 60) : ''), size, marks: mf.marks, copy: changed.length ? want : undefined, instruction: instruction || undefined, edit });
-  await stEvent(env, p.id, 'regenerate', { asset: a.id, version: cur.id, job: jobs[0] || null, jobs, changed, instruction: instruction || undefined, edit, text: 'Regenerating ' + a.title + ' as a finished creative' + (changed.length ? ' with new ' + changed.join(', ') : '') + (instruction ? ' - "' + instruction.slice(0, 120) + '"' : '') + '. One image generation at ' + size + '; the words' + (mf.marks.length ? ', the ' + mf.marks.map(m => m.role).join(' and ') : '') + ' and the URL are painted again as one bitmap. The current version stays until the new one lands' + (edit ? '; the image model continues from the current bitmap' : '') + '.' }, who);
+  await stEvent(env, p.id, 'regenerate', { asset: a.id, version: cur.id, job: jobs[0] || null, jobs, changed, instruction: instruction || undefined, edit, correction: body.correction || undefined, text: 'Regenerating ' + a.title + ' as a finished creative' + (changed.length ? ' with new ' + changed.join(', ') : '') + (instruction ? ' - "' + instruction.slice(0, 120) + '"' : '') + '. One image generation at ' + size + '; the words' + (mf.marks.length ? ', the ' + mf.marks.map(m => m.role).join(' and ') : '') + ' and the URL are painted again as one bitmap. The current version stays until the new one lands' + (edit ? '; the image model continues from the current bitmap' : '') + '.' }, who);
   return { ok: true, job: jobs[0] || null, jobs, changed, edit, size };
 }
 /** Five options a press: the most a Full AI variation run paints, and the default number of directions and concepts. */
 const ST_VARIATIONS_MAX = 5;
 /** Room for an answer of n full concept plans with their thinking (a plan runs to about 3,500 tokens). */
 function stConceptTok(n) { return Math.min(32000, Math.max(14000, 6000 + 3600 * Math.max(1, n))); }
+/* p86: twelve ways to picture a piece, named so a person can choose them; a press without a choice brings the ones this piece has not
+ * had yet. Two are the devices MCA's live ads use (an everyday comparison, torn paper). */
 const ST_VARIATION_APPROACHES = [
-  'Visual approach for this variation: a documentary photograph of real people and places, natural light, the words set clean and large over a calm part of the image.',
-  'Visual approach for this variation: bold typography leads; a strong flat colour field from the palette, the headline huge, imagery small or absent.',
-  'Visual approach for this variation: a clear editorial illustration (flat shapes, limited palette) that explains the point at a glance.',
-  'Visual approach for this variation: data-led; the key figure set very large as the hero, with a simple chart or icon device, no clutter.',
-  'Visual approach for this variation: a cinematic wide scene with strong depth and dramatic light, the words in a dark band at the foot.'
+  { id: 'documentary', name: 'Documentary photograph', about: 'real people and places, natural light, clean large words', text: 'a documentary photograph of real people and places, natural light, the words set clean and large over a calm part of the image.' },
+  { id: 'bold_type', name: 'Bold type', about: 'a flat colour field, the headline huge', text: 'bold typography leads; a strong flat colour field from the palette, the headline huge, imagery small or absent.' },
+  { id: 'illustration', name: 'Editorial illustration', about: 'flat shapes that explain the point at a glance', text: 'a clear editorial illustration (flat shapes, limited palette) that explains the point at a glance.' },
+  { id: 'data', name: 'Figure as hero', about: 'the key figure very large, one simple device', text: 'data-led; the key figure from the approved words set very large as the hero, with a simple chart or icon device, no clutter. Use no figure that is not in the words given.' },
+  { id: 'cinematic', name: 'Cinematic scene', about: 'a wide scene, dramatic light, words in a dark band', text: 'a cinematic wide scene with strong depth and dramatic light, the words in a dark band at the foot.' },
+  { id: 'everyday', name: 'Everyday comparison', about: 'an object from daily life stands for the point', text: 'an everyday-life metaphor: one familiar household object, photographed simply, stands for the point so anyone understands it at once; the words explain the comparison.' },
+  { id: 'torn_paper', name: 'Torn-paper collage', about: 'cut-out photographs and torn paper edges', text: 'a torn-paper collage: cut-out documentary photographs layered with torn paper edges and one accent colour, the words on a paper strip.' },
+  { id: 'portrait', name: 'Worker portrait', about: 'one person at work, eye to eye', text: 'a close, dignified portrait of one unnamed person at work, looking to camera, shallow depth, the words beside the face and never across it. Not a recognisable public figure.' },
+  { id: 'detail', name: 'Close detail', about: 'hands, tools and materials, very near', text: 'an extreme close-up of hands, tools or raw material that the message is about, rich texture, one area left dark and quiet for the words.' },
+  { id: 'aerial', name: 'From the air', about: 'the landscape as pattern, seen from above', text: 'an aerial view straight down: landscape, roads and worksites as clean graphic pattern, the words in a calm area of open ground.' },
+  { id: 'cutaway', name: 'Cutaway diagram', about: 'how it works, drawn in section', text: 'a simple cutaway or cross-section drawing that shows how the thing works, few parts, unlabelled except for the words given.' },
+  { id: 'still_life', name: 'Studio still life', about: 'one object on a colour ground', text: 'a studio still life: one object that the message is about on a seamless ground in a palette colour, soft shadow, plenty of empty space for the words.' }
 ];
+/** The approaches for a run: the ones chosen, else those this piece has not been painted in yet, then the longest unused. */
+async function stApproachesFor(env, a, n, chosen) {
+  if (chosen.length) return chosen.map(id => ST_VARIATION_APPROACHES.find(x => x.id === id));
+  const used = []; try { ((await env.MIND_DB.prepare("SELECT input FROM studio_jobs WHERE asset=? AND stage='render' AND state!='failed' AND state!='cancelled' ORDER BY created DESC LIMIT 60").bind(a.id).all()).results || []).forEach(r => { const id = ((pjs(r.input, {}) || {}).variation || {}).approach; if (id && used.indexOf(id) < 0) used.push(id); }); } catch (e) { /* none read: the list from its start */ }
+  return ST_VARIATION_APPROACHES.filter(x => used.indexOf(x.id) < 0).concat(used.reverse().map(id => ST_VARIATION_APPROACHES.find(x => x.id === id)).filter(Boolean)).slice(0, n);
+}
 async function stFinishedVariations(env, p, a, cur, body, who, n, changed, want, instruction) {
   const lockedHit = changed.find(k => a.locks[k]); if (lockedHit && !body.unlock) return { error: 'locked', status: 409, detail: 'The ' + lockedHit + ' is locked on this asset. Unlock it first, or send unlock:true.', element: lockedHit };
   const copy = Object.assign({}, cur.copy, want);
@@ -21297,7 +21770,9 @@ async function stFinishedVariations(env, p, a, cur, body, who, n, changed, want,
   if (mf.missing.length) return { error: 'mark_missing', status: 409, detail: mf.missing.map(m => m.text).join('; ') + '. A finished creative paints the mark from its file.' };
   const size = ['1K', '2K', '4K'].indexOf(body.size) >= 0 ? body.size : (cur.image && cur.image.size) || env.IMAGE_SIZE || '2K';
   // keyed by what is asked of which version, never by the clock: a second press or a resent request gets the jobs already queued
-  const run0 = stSigHash(JSON.stringify([cur.id, copy, instruction, size, n]));
+  const chosen = Array.isArray(body.approaches) ? body.approaches : [];
+  const run0 = stSigHash(JSON.stringify([cur.id, copy, instruction, size, n].concat(chosen.length ? [chosen] : [])));
+  const ways = await stApproachesFor(env, a, n, chosen);
   // a run whose every painting failed or was cancelled (an outage, the day's image cap) is not handed back on the next press:
   // the next attempt gets its own keys, so pressing again paints again; a run with anything queued, running or done is returned
   const keyOf = (att, i) => 'vars:' + a.id + ':' + cur.id + ':' + run0 + ':' + att + ':' + i;
@@ -21311,12 +21786,12 @@ async function stFinishedVariations(env, p, a, cur, body, who, n, changed, want,
   const run = att ? run0 + '.' + att : run0;
   const jobs = [];
   for (let i = 0; i < n; i++) {
-    const ins = (instruction ? instruction + '\n' : '') + ST_VARIATION_APPROACHES[i % ST_VARIATION_APPROACHES.length];
-    const js = await stPlanRenders(env, p, a, Object.assign({}, cur, { copy }), Object.assign({}, cur.layout, { finished: true }), null, { pid: body.__pid, ctx, who, idem: keyOf(att, i), note: 'variation ' + (i + 1) + ' of ' + n, size, marks: mf.marks, copy: changed.length ? want : undefined, instruction: ins, edit: false, variation: { run, i: i + 1, n } });
+    const way = ways[i % ways.length]; const ins = (instruction ? instruction + '\n' : '') + 'Visual approach for this variation: ' + way.text;
+    const js = await stPlanRenders(env, p, a, Object.assign({}, cur, { copy }), Object.assign({}, cur.layout, { finished: true }), null, { pid: body.__pid, ctx, who, idem: keyOf(att, i), note: 'variation ' + (i + 1) + ' of ' + n + ', ' + way.name.toLowerCase(), size, marks: mf.marks, copy: changed.length ? want : undefined, instruction: ins, edit: false, variation: { run, i: i + 1, n, approach: way.id } });
     jobs.push(...js);
   }
-  await stEvent(env, p.id, 'regenerate', { asset: a.id, version: cur.id, job: jobs[0] || null, jobs, changed, variations: n, instruction: instruction || undefined, text: 'Painting ' + n + ' variations of ' + a.title + ', each a different visual approach. ' + n + ' image generations at ' + size + '. The first to land becomes current; the others are kept beside it as versions to choose from.' }, who);
-  return { ok: true, job: jobs[0] || null, jobs, changed, variations: n, edit: false, size };
+  await stEvent(env, p.id, 'regenerate', { asset: a.id, version: cur.id, job: jobs[0] || null, jobs, changed, variations: n, approaches: ways.map(x => x.id), instruction: instruction || undefined, text: 'Painting ' + (n === 1 ? 'one variation' : n + ' variations') + ' of ' + a.title + ': ' + ways.map(x => x.name.toLowerCase()).join(', ') + '. ' + n + ' image generations at ' + size + '. The first to land becomes current; the others are kept beside it as versions to choose from.' }, who);
+  return { ok: true, job: jobs[0] || null, jobs, changed, variations: n, approaches: ways.map(x => x.id), edit: false, size };
 }
 /** Switch a finished (or hybrid) creative to the editable Studio: a derived asset whose words and marks are live layers again, laid out
  *  from the plan the bitmap was briefed from (or the house composition), with no imagery - the painted bitmap carries lettering and cannot
@@ -21468,7 +21943,7 @@ async function stRenderJob(env, job, pair, done, fail) {
   if (areaEdit) meta.edit = Object.assign({}, areaEdit, { of: editOf, preservation: 'pending', limits: 'Described-area editing (semantic masking): the image model is asked to leave everything outside the area alone, with no pixel mask to hold it there. What changed outside the area is measured afterwards.' });
   const image = { key, url: '/studio/file?key=' + encodeURIComponent(key), model: out.model, requested: out.requested, fallback: !!out.fallback, size: meta.size, conv: convKey || undefined, editOf: editOf || undefined, meta };
   const patch = { kind: 'render', note: stale ? (variation ? 'variation ' + variation.i + ' of ' + variation.n + ', kept beside the current version to choose from' : 'render for an earlier version, filed as a branch') : (inp.note || 'render') + (out.fallback ? ' (fell back to ' + out.model + (history.length && !out.historyReplayed ? '; the edit history belonged to ' + (historyModel || out.requested) + ' and was not replayed - the current image was attached instead' : '') + ')' : '') + (alpha === false ? ' (the cutout came back opaque: no transparency, shows as a picture in its box)' : ''), context: Object.assign({}, (live && live.context) || {}, { job: job.id, model: out.model, size: image.size, prompt: (areaEdit ? stAreaPrompt(inp) : String(inp.prompt || '')).slice(0, 2000), references: meta.references, render: { requested: out.requested, model: out.model, fallback: !!out.fallback, size: meta.size, ms: meta.ms, usage: meta.usage, historyReplayed: meta.historyReplayed, thoughtImages: out.thoughtImages || 0, attached: attachedRows.length, excluded: (out.excluded || []).length, promptDropped: (out.promptDropped || []).length } }) };
-  if (variation) patch.context.variationRun = stStr(variation.run, 40);
+  if (variation) { patch.context.variationRun = stStr(variation.run, 40); if (variation.approach) patch.context.approach = stStr(variation.approach, 40); }
   if (isRegion && live && live.layout && Array.isArray(live.layout.layers)) {
     // a cutout or inset lands in its own layer; the background and everything else stay as they are
     const layout = JSON.parse(JSON.stringify(live.layout)); const l = layout.layers.find(x => x.type === 'img' && x.region === inp.region);
@@ -21827,8 +22302,16 @@ async function stInspectStage(env, job, p, log) {
   const pair = await stAsset(env, job.asset || inp.asset); if (!pair || pair.project.id !== p.id) throw new Error('asset_required (not retried)');
   const a = pair.asset; const v = inp.version ? await stVersion(env, stClean(inp.version, 24)) : await stCurrent(env, a); if (!v) throw new Error('no_version (not retried)');
   const lastApplied = await env.MIND_DB.prepare("SELECT id FROM studio_events WHERE project=? AND kind='applied' AND data LIKE ? ORDER BY id DESC LIMIT 1").bind(p.id, '%' + a.id + '%').first();
-  const round = Number((await env.MIND_DB.prepare("SELECT COUNT(*) AS n FROM studio_events WHERE project=? AND kind='inspection_applied' AND data LIKE ? AND id>?").bind(p.id, '%"asset":"' + a.id + '"%', lastApplied ? lastApplied.id : 0).first() || {}).n || 0);
-  if (round >= 2) { await stEvent(env, p.id, 'inspection', { asset: a.id, version: v.id, round, verdict: 'stop', text: 'Two corrections have been applied on this line already; the next step is a designer\'s eye, not another pass.', bounded: true }, 'studio'); return { verdict: 'stop', round }; }
+  let round = Number((await env.MIND_DB.prepare("SELECT COUNT(*) AS n FROM studio_events WHERE project=? AND kind='inspection_applied' AND data LIKE ? AND id>?").bind(p.id, '%"asset":"' + a.id + '"%', lastApplied ? lastApplied.id : 0).first() || {}).n || 0);
+  /* p86: the bound is on correction after correction with nobody in between, so it holds for the review that follows a correction by
+     itself. It starts again when a person changes the piece (their own version, a variation picked, a fresh painting asked for), and a
+     review a person asks for is always read. It used to count for the life of the piece: after two corrections a Full AI piece could
+     never be read again, whatever was painted since, and so never be shown as read back before approval. */
+  const ownV = await env.MIND_DB.prepare("SELECT MAX(created) AS t FROM studio_versions WHERE asset=? AND COALESCE(who,'') NOT IN ('','studio')").bind(a.id).first();
+  const regens = ((await env.MIND_DB.prepare("SELECT created, data FROM studio_events WHERE project=? AND kind='regenerate' AND data LIKE ? ORDER BY id DESC LIMIT 12").bind(p.id, '%"asset":"' + a.id + '"%').all()).results || []).filter(r => !(pjs(r.data, {}) || {}).correction);
+  const personAt = Math.max(Number((ownV || {}).t || 0), Number((regens[0] || {}).created || 0));
+  if (personAt) round = Number((await env.MIND_DB.prepare("SELECT COUNT(*) AS n FROM studio_events WHERE project=? AND kind='inspection_applied' AND data LIKE ? AND id>? AND created>?").bind(p.id, '%"asset":"' + a.id + '"%', lastApplied ? lastApplied.id : 0, personAt).first() || {}).n || 0);
+  if (round >= 2 && !inp.asked) { await stEvent(env, p.id, 'inspection', { asset: a.id, version: v.id, round, verdict: 'stop', text: 'Two corrections have been applied on this line already; the next step is a designer\'s eye, not another pass.', bounded: true }, 'studio'); return { verdict: 'stop', round }; }
   // the composed export (the one renderer's drawing of words, marks and imagery, saved by the browser) is what a reader sees;
   // when none is saved yet the imagery alone is judged and the event says so
   // the export the current evidence points at: a caption-only version shows the same tile, so its validation (and export) carries
@@ -21875,6 +22358,7 @@ async function stInspectStage(env, job, p, log) {
     + '\nPLAN: ' + (L.v === 5 ? L.mediumName + ', ' + L.approach + '. ' + (L.story || '') + ' ' + (L.focal || '') + ' ' + (L.typography || '') + ' ' + (L.devices || '') : L.design ? stDescribeSpec(L.design) : L.templateName || 'house panel') + (v.context && v.context.prompt ? '\nIMAGE BRIEF GIVEN: ' + String(v.context.prompt).slice(0, 700) : '')
     + '\nCAMPAIGN IDENTITY: ' + (camp ? camp.name + (camp.identity ? ' - ' + camp.identity : '') + '; mark policy ' + (camp.logoPolicy || 'logo') : 'none; client logo') + '. PALETTE: ' + JSON.stringify(ctx.kit.palette || {})
     + '\nBRIEF: ' + ['objective', 'audience', 'message'].map(k => k + ': ' + ((p.brief || {})[k] || '(not given)')).join('; ')
+    + (finished ? '\nCORRECTIONS ON THIS PIECE: it is one painted picture with no layers, so never offer "design". Offer "edit" to change one thing in this picture and keep the rest (the usual choice), "render" to paint it afresh, or "copy" when the words themselves must change.' : '')
     + '\n\nInspect the attached image.';
   await log('cmd', 'claude ' + stModel(env, 'creative') + ' (effort high): inspect ' + a.title + ' version ' + v.id + ' (round ' + (round + 1) + ' of 2' + (finished ? ', the finished bitmap' + (markImgs.length ? ' with ' + markImgs.length + ' mark file' + (markImgs.length === 1 ? '' : 's') + ' for comparison' : '') : composed ? ', the composed export' : ', imagery only') + (siblings.length ? ', with ' + siblings.length + ' sibling frames' : '') + ')');
   const r = await stClaude(env, { role: 'creative', system: ST_INSPECT_SYS + ctx.text, user, images: [im].concat(markImgs.map(m => ({ mime: m.mime, b64: m.b64 }))), maxTok: 1800, timeoutMs: 120000, effort: 'high', log });
@@ -21894,7 +22378,7 @@ async function stInspectStage(env, job, p, log) {
     const ls = ((v.layout || {}).layers || []).filter(l => l && (String(l.id || '').toLowerCase() === e || String(l.role || '').toLowerCase() === e));
     return ls.length ? { element: e, layers: ls.map(l => l.id).slice(0, 4) } : null; };
   const fix0 = j.fix && typeof j.fix === 'object' && ['design', 'render', 'edit', 'copy'].indexOf(j.fix.kind) >= 0 && verdict !== 'ship' ? j.fix : null;
-  const fix = fix0 ? Object.assign({ kind: fix0.kind, instruction: stStr(fix0.instruction, 400) }, fix0.keeps ? { keeps: stStr(fix0.keeps, 120) } : {}, elOf(fix0) || {}) : null;
+  const fix = fix0 ? Object.assign({ kind: finished && fix0.kind === 'design' ? 'edit' : fix0.kind, instruction: stStr(fix0.instruction, 400) }, fix0.keeps ? { keeps: stStr(fix0.keeps, 120) } : {}, elOf(fix0) || {}) : null;
   // findings carry a severity; a plain string is treated as material, since nobody said it was only taste
   const issues = (Array.isArray(j.issues) ? j.issues : []).map(x => x && typeof x === 'object' ? Object.assign({ text: stStr(x.text, 160), severity: ['blocking', 'material', 'cosmetic'].indexOf(x.severity) >= 0 ? x.severity : 'material' }, elOf(x) || {}) : { text: stStr(x, 160), severity: 'material' }).filter(x => x.text).slice(0, 6);
   words.missing = (Array.isArray(j.words && j.words.missing) ? j.words.missing : []).map(x => stStr(x, 80)).slice(0, 10);
@@ -21911,9 +22395,9 @@ async function stInspectStage(env, job, p, log) {
   const bakedCheck = baked.length ? { words: baked.map(b => b.role), missing: words.missing, marks: finished ? markRoles : undefined, verified: !!(composed && !unapproved.length && !words.missing.length && words.present.length && marksOk) } : undefined;
   const issueLine = issues.map(x => x.text + (x.severity !== 'material' ? ' (' + x.severity + ')' : ''));
   const vNum = await stVersionNumber(env, a.id, v.id);
-  await stEvent(env, p.id, 'inspection', { eid: stId('e'), asset: a.id, version: v.id, versionNumber: vNum || undefined, sig: rdy.sig, round: round + 1, of: 2, scores, reasons, unscored: unscored.length ? unscored : undefined, words, marks, issues, verdict, assessment, technical: rdy.technical, baked: bakedCheck, fix, composed, imageryOnly: !composed, finished: finished || undefined, inventory, siblings: siblings.length || undefined, note: stStr(j.note, 300), model: r.model, job: job.id, text: 'Inspection of ' + a.title + ' (version ' + v.id + ', ' + (finished ? 'the finished bitmap' : composed ? 'the composed export' : 'imagery only - no composed export saved yet') + '): ' + verdict + (assessment === 'inconsistent' ? ' (INCONSISTENT: the verdict is ship but ' + (techBlocking.length ? 'the technical validation is failing' : !marksOk ? 'a mark is missing or wrong' : 'it names unresolved problems') + ' - review it)' : '') + ' - ' + SC.map(k => k + ' ' + (scores[k] == null ? 'not scored' : scores[k])).join(', ') + ' of 5.' + (issueLine.length ? ' ' + issueLine.join(' ') : '') + (unapproved.length ? ' Wording in the image that is not approved copy: ' + unapproved.join(', ') + '.' : '') + (finished && marks ? ' Marks read back: ' + (marks.present.length ? marks.present.join(', ') + ' present' : 'none present') + (marks.missing.length ? '; missing ' + marks.missing.join(', ') : '') + (marks.wrong.length ? '; wrong ' + marks.wrong.join(', ') : '') + '.' : '') + (fix ? ' Correction offered (' + fix.kind + '): ' + fix.instruction : '') + (verdict === 'ship' ? ' A ship verdict is the art director\'s opinion, not an approval: approval stays a person\'s decision.' : '') + (finished && !marksOk && round + 1 >= 2 ? ' The editable mode (Switch to Editable) places the mark from its file exactly.' : '') }, 'studio');
+  await stEvent(env, p.id, 'inspection', { eid: stId('e'), asset: a.id, version: v.id, versionNumber: vNum || undefined, sig: rdy.sig, round: Math.min(round + 1, 2), of: 2, scores, reasons, unscored: unscored.length ? unscored : undefined, words, marks, issues, verdict, assessment, technical: rdy.technical, baked: bakedCheck, fix, composed, imageryOnly: !composed, finished: finished || undefined, inventory, siblings: siblings.length || undefined, note: stStr(j.note, 300), model: r.model, job: job.id, text: 'Inspection of ' + a.title + ' (version ' + v.id + ', ' + (finished ? 'the finished bitmap' : composed ? 'the composed export' : 'imagery only - no composed export saved yet') + '): ' + verdict + (assessment === 'inconsistent' ? ' (INCONSISTENT: the verdict is ship but ' + (techBlocking.length ? 'the technical validation is failing' : !marksOk ? 'a mark is missing or wrong' : 'it names unresolved problems') + ' - review it)' : '') + ' - ' + SC.map(k => k + ' ' + (scores[k] == null ? 'not scored' : scores[k])).join(', ') + ' of 5.' + (issueLine.length ? ' ' + issueLine.join(' ') : '') + (unapproved.length ? ' Wording in the image that is not approved copy: ' + unapproved.join(', ') + '.' : '') + (finished && marks ? ' Marks read back: ' + (marks.present.length ? marks.present.join(', ') + ' present' : 'none present') + (marks.missing.length ? '; missing ' + marks.missing.join(', ') : '') + (marks.wrong.length ? '; wrong ' + marks.wrong.join(', ') : '') + '.' : '') + (fix ? ' Correction offered (' + fix.kind + '): ' + fix.instruction : '') + (verdict === 'ship' ? ' A ship verdict is the art director\'s opinion, not an approval: approval stays a person\'s decision.' : '') + (finished && !marksOk && round + 1 >= 2 ? ' The editable mode (Switch to Editable) places the mark from its file exactly.' : '') }, 'studio');
   await log('out', 'inspection: ' + verdict + ' (' + SC.map(k => k + ' ' + (scores[k] == null ? 'not scored' : scores[k])).join(', ') + ')' + (fix ? '; a ' + fix.kind + ' correction is offered, not applied' : '') + (finished && marks ? '; marks ' + (marks.present.length ? 'present: ' + marks.present.join(', ') : 'none seen') + (marks.missing.length ? ', missing: ' + marks.missing.join(', ') : '') : ''));
-  return { verdict, assessment, technical: rdy.technical, scores, reasons, issues, fix, words, marks, composed, finished: finished || undefined, round: round + 1, version: v.id, model: r.model };
+  return { verdict, assessment, technical: rdy.technical, scores, reasons, issues, fix, words, marks, composed, finished: finished || undefined, round: Math.min(round + 1, 2), version: v.id, model: r.model };
 }
 // -- Suggested next directions: specific, editable instructions for this tile, split into design and imagery ----
 const ST_SUGGEST_SYS = 'You are the art director of an Australian political communications agency suggesting the next things the team might ask for on one social tile. You see the tile (attached when on file), its words, the brief, the campaign, the brand kit, the references and the recent feedback. Answer as strict JSON only, no prose: {"design":[{"text":"<=40 words: one imperative instruction about the composition, layout, panel, mark or CTA, specific to this tile and ready to send as written","why":"<=12 words","refs":["reference ids it draws on"],"basis":"rule|preference|reference|inferred","changes":"<=8 words: what changes","preserves":"<=8 words: what stays","paid":false}],"image":[{"text":"<=40 words: one photograph to make - subject, setting, framing, light, and where the quiet space for the words is","why":"<=12 words","basis":"rule|preference|reference|inferred","changes":"<=8 words","preserves":"<=8 words","paid":true}],"typography":[{"text":"<=30 words: one change to hierarchy, size, weight, case or emphasis","why":"<=12 words","basis":"rule|preference|reference|inferred","changes":"<=8 words","preserves":"<=8 words","paid":false}],"copy":[{"text":"<=30 words: one change to the words, in the client voice, figures only from the facts given","why":"<=12 words","basis":"rule|preference|reference|inferred","changes":"<=8 words","preserves":"<=8 words","paid":false}],"concept":[{"text":"<=40 words: one different concept worth exploring (medium, idea, composition)","why":"<=12 words","basis":"rule|preference|reference|inferred","changes":"<=8 words","preserves":"<=8 words","paid":true}]}. Two or three of each, each a different idea; design and typography suggestions never regenerate the imagery (paid false); image and concept suggestions cost a render (paid true); keep the campaign message; respect the brand rules, the brand and approved references and any recorded preferences; say for each what it is based on; Australian English, no exclamation marks.';
@@ -21971,7 +22455,9 @@ async function stSuggest(env, p, asset, opts) {
   const cc = await stCompileContext(env, p, { channels: [asset.channel], format: asset.format, log, stage: 'suggest', refs: { images: 1 }, art: 4 }); const ctx = cc.ctx, refs = cc.refs, mem = cc.mem;
   const art = await stVersionImage(env, v, log);
   const recent = ((await env.MIND_DB.prepare("SELECT kind, data FROM studio_events WHERE project=? AND kind IN ('revise','proposal','concepts','applied','question','note','alternatives') AND data LIKE ? ORDER BY id DESC LIMIT 5").bind(p.id, '%' + asset.id + '%').all()).results || []).map(r => { const d = pjs(r.data, {}); return r.kind + ': ' + (d.instruction || d.feedback || d.text || '').slice(0, 160); });
-  const user = stTileBrief(asset, v, !!art) + '\n\nBRIEF: ' + ['objective', 'audience', 'message'].map(k => k + ': ' + ((p.brief || {})[k] || '(not given)')).join('; ') + (p.campaign ? '\nCAMPAIGN: ' + p.campaign : '') + '\nPALETTE: ' + JSON.stringify(ctx.kit.palette || {}) + refs.text + mem.text + (recent.length ? '\n\nRECENT FEEDBACK ON THIS ASSET:\n' + recent.join('\n') : '') + '\n\nGive two or three suggestions in each group: design, image, typography, copy, concept.';
+  // p86: on a painted piece every change to the picture, its type and its words is painted again: the cost is said, never called free
+  const whole = v.mode === 'finished' && !!(v.image && v.image.key);
+  const user = stTileBrief(asset, v, !!art) + (whole ? '\n\nTHIS TILE IS ONE PAINTED PICTURE: words, mark and imagery are a single bitmap with no layers. Every design, typography and image suggestion, and any change to the headline, support or CTA, is painted again (paid true). Only the caption and the alt text change for free. Word each suggestion as a change to this picture.' : '') + '\n\nBRIEF: ' + ['objective', 'audience', 'message'].map(k => k + ': ' + ((p.brief || {})[k] || '(not given)')).join('; ') + (p.campaign ? '\nCAMPAIGN: ' + p.campaign : '') + '\nPALETTE: ' + JSON.stringify(ctx.kit.palette || {}) + refs.text + mem.text + (recent.length ? '\n\nRECENT FEEDBACK ON THIS ASSET:\n' + recent.join('\n') : '') + '\n\nGive two or three suggestions in each group: design, image, typography, copy, concept.';
   await log('cmd', 'claude ' + stModel(env, 'extract') + ': suggestions for ' + asset.title);
   let r;
   try { r = await stClaude(env, { role: 'extract', system: ST_SUGGEST_SYS + ctx.text, user, images: (art ? [art] : []).concat(refs.images), maxTok: 2500, timeoutMs: 90000, log, project: p }); }
@@ -21982,7 +22468,7 @@ async function stSuggest(env, p, asset, opts) {
   const clean = (arr, withRefs, paidDefault) => (Array.isArray(arr) ? arr : []).map(s => ({ text: stStr(s && s.text, 320).trim(), why: stStr(s && s.why, 120), refs: withRefs ? (Array.isArray(s && s.refs) ? s.refs : []).map(x => stClean(x, 24)).filter(x => refNames[x]).map(x => ({ id: x, name: refNames[x] })) : undefined, basis: ['rule', 'preference', 'reference', 'inferred'].indexOf(s && s.basis) >= 0 ? s.basis : 'inferred', changes: stStr(s && s.changes, 80) || undefined, preserves: stStr(s && s.preserves, 80) || undefined, paid: s && s.paid != null ? !!s.paid : paidDefault })).filter(s => s.text).slice(0, 4);
   const led = await stLedger(env, p.id); const facts = (ctx.kit.facts || []).filter(f => f.status !== 'pending' && (!f.campaign || f.campaign === p.campaign));
   const figureCheck = list => list.map(sg => { const bad = stChecks({ body: sg.text }, led.claims, { facts }).filter(c => c.state === 'unsupported' || c.state === 'differs').map(c => c.text); return bad.length ? Object.assign(sg, { unverifiedFigures: bad, basis: sg.basis === 'rule' ? 'inferred' : sg.basis }) : sg; });
-  const _clean = clean; const cleanF = (arr, withRefs, paid) => figureCheck(_clean(arr, withRefs, paid));
+  const _clean = clean; const cleanF = (arr, withRefs, paid) => { const l = figureCheck(_clean(arr, withRefs, paid)); if (whole) l.forEach(s => { s.paid = !(arr === j.copy && /\b(caption|alt text|hashtags?|first comment)\b/i.test(s.text)); }); return l; };
   const out = { sig, fp: sig, at: Date.now(), started, asset: asset.id, version: v.id, design: cleanF(j.design, true, false), image: cleanF(j.image, false, true), typography: cleanF(j.typography, true, false), copy: cleanF(j.copy, false, false), concept: cleanF(j.concept, true, true), model: r.model, imageSeen: !!art, refsUsed: refs.used, unanalysed: refs.unanalysed, informed: cc.manifest };
   // filed under the fingerprint it was made from (a context that changed while the call ran reads as outdated next time), and
   // only over advice that started earlier: an older answer still in flight never replaces newer advice
@@ -22124,7 +22610,9 @@ async function stStageRun(env, job, done, fail) {
     else return done('failed', { error: 'unknown stage ' + job.stage });
     const again = await stJob(env, job.id);
     if (!again || again.state !== 'running') return again;
-    return done('done', { result, cost: (lines.filter(l => l.kind === 'cmd').length), progress: { lines, compiled: await filed() } });
+    const ended = await done('done', { result, cost: (lines.filter(l => l.kind === 'cmd').length), progress: { lines, compiled: await filed() } });
+    if (ended && ended.state === 'done' && !ended.fenced) await stAutoNext(env, job).catch(() => {});   // p86: a run started for first drafts goes on
+    return ended;
   } catch (e) {
     const full = String((e && e.message) || e); let m = full.slice(0, 220);
     // a shortened message must keep its "(not retried)": without it a permanent failure is retried and paid for again
@@ -23191,7 +23679,7 @@ async function integrityReport(env, limit) {
   out.ok = !out.findings.length && !out.errors.length;
   return out;
 }
-export const __test = { stSig, stVersionRow, stContext, stArtPrompt, stRegionPrompt, stFinishedPrompt, stTracking, sourceSweep, SOURCE_RETRY_BUDGET, CF_LIMIT_PUBLIC_MAX_S, srcOfficial, OFFICIAL_SETS, metaOrganicSweep, linkedinSweep, metaInsights, metaComments, bskySweep, cfetch, cfRead, cfLimits, cfLimit, cfRetryAfter, cfReset, CF_RATE, CF_SEEN, metaGet, metaPaged, liVersion, sigEngFile, redditGet, srcFetch, socialJson, safeFetch, archiveIndexEnsure, communityEnrich, communitySweep, sourcesPerTick, WP_COMMENT_SOURCES, LEX_PER_RUN, AU_QUERY_RX, MASTO_TAGS, REDDIT_POLITICS, pubFetch, robotsAllows, claimOf, processParse, processNotices, hansardSweep, petitionCountersSweep, bskyActorSweep, denBoard, denMissed, denClean, denCleanText, denUpcoming, denWindow, denBriefCron, denBriefDoc, denEvidence, deskGet, issueTag, issueQueries, deskLexiconLoad, denDiscover, denDiscoverCron, discGrams, denPreview, auRelevant, CLIENT_ISSUES, canonPermalink, denValue, signalsIngest, denReachCron, bridgeExpire, jobRoute, xSyndSweep, gatedCron, gatedTexts, gatedExcerpt, igDiscoverySweep, igHashtagSweep, fbPublicSweep, instagramSweep, metaAdLibrary, socialCoverage, socialCron, stPlanNormalise, stTemplatePlan, ST_PLAN_SCHEMA, stIsolationAudit, stRuleTextConflicts, stRankKnowledge, stRankDecisions, sourceSweep, stCraft, stVoice, stReadingGrade, stRelevancePrepass, stTopicEvidence, stRelevanceAudit, stServerMark, stServerText, stPngDecode, stJpegWalk, stWebpWalk, mindDropRetracted, stFinishedBitmapCheck, stImageBytesCheck, studioCron, stImagePolicy, stPolicy, stPlacementEvidence, stReferencePack, stPromptFit, stImageAttach, stImageInputLimit, stTransient, stSseRead, stStreamMachine, contentExemplars, stDraftScan, stPlanNormalise, stPlanForFormat, stLayoutToPlan, stPngInk, stMarkInkText, stGroundAt, aiAutomationGate, aiAutomationStatus, aiAutomationMode, stMarkPlacement, stCornerMentions, stRefLine, stValidationJudge, layoutRules, safeAreaOf, stSafeInset, axRedact, jsonFit, jsonLimitProblem, jsonOk, axUrlProblem, axRoutePolicy, axAuth, stBriefPatch, mindIngestDoc, mindIndexResume, mindChunks, stClaude, claudeMsg, aiUsage, aiReserve, narrCleanTitle, narrAutoLabel, narrTemplate, narrPersonish, narrNamed, narrRow, narrLabelQueue, narrClaim, narrativesCron, narrativesRun, narrAutoTick, narrAutoMode, narrMergeScan, narrMergeApply, narrMergeUndo, narrMergePass, narrAlias, narrAliasMany, narrHeadCover, narrLeaseTake, narrMergeMode, narrNearMode, narrOpposite: narrOppositeOf, narrRefresh, arcNewsSnap, arcCoreRow, coreNewsTick, arcTagFill, buildAllNews, bskySearch, bskyCronQueries, deskIssueIds, socialSummary, tickClock, tickSave, denPipeline, lexIssueQueries };
+export const __test = { segTag, segsOf, CLIENT_SEGMENTS, stSig, stGroundAt, stHexRgb, stRelLum, stContrast, stVersionRow, stContext, stArtPrompt, stRegionPrompt, stFinishedPrompt, stTracking, sourceSweep, SOURCE_RETRY_BUDGET, CF_LIMIT_PUBLIC_MAX_S, srcOfficial, OFFICIAL_SETS, metaOrganicSweep, linkedinSweep, metaInsights, metaComments, bskySweep, cfetch, cfRead, cfLimits, cfLimit, cfRetryAfter, cfReset, CF_RATE, CF_SEEN, metaGet, metaPaged, liVersion, sigEngFile, redditGet, srcFetch, socialJson, safeFetch, archiveIndexEnsure, communityEnrich, communitySweep, sourcesPerTick, WP_COMMENT_SOURCES, LEX_PER_RUN, AU_QUERY_RX, MASTO_TAGS, REDDIT_POLITICS, pubFetch, robotsAllows, claimOf, processParse, processNotices, hansardSweep, petitionCountersSweep, bskyActorSweep, denBoard, denMissed, denClean, denCleanText, denUpcoming, denWindow, denBriefCron, denBriefDoc, denEvidence, deskGet, issueTag, issueQueries, deskLexiconLoad, denDiscover, denDiscoverCron, discGrams, denPreview, auRelevant, CLIENT_ISSUES, canonPermalink, denValue, signalsIngest, denReachCron, bridgeExpire, jobRoute, xSyndSweep, gatedCron, gatedTexts, gatedExcerpt, igDiscoverySweep, igHashtagSweep, fbPublicSweep, instagramSweep, metaAdLibrary, socialCoverage, socialCron, stPlanNormalise, stTemplatePlan, ST_PLAN_SCHEMA, stIsolationAudit, stRuleTextConflicts, stRankKnowledge, stRankDecisions, sourceSweep, stCraft, stVoice, stReadingGrade, stRelevancePrepass, stTopicEvidence, stRelevanceAudit, stServerMark, stServerText, stPngDecode, stJpegWalk, stWebpWalk, mindDropRetracted, stFinishedBitmapCheck, stImageBytesCheck, studioCron, stImagePolicy, stPolicy, stPlacementEvidence, stReferencePack, stPromptFit, stImageAttach, stImageInputLimit, stTransient, stSseRead, stStreamMachine, contentExemplars, stDraftScan, stPlanNormalise, stPlanForFormat, stLayoutToPlan, stPngInk, stMarkInkText, stGroundAt, aiAutomationGate, aiAutomationStatus, aiAutomationMode, stMarkPlacement, stCornerMentions, stRefLine, stValidationJudge, layoutRules, safeAreaOf, stSafeInset, axRedact, jsonFit, jsonLimitProblem, jsonOk, axUrlProblem, axRoutePolicy, axAuth, stBriefPatch, mindIngestDoc, mindIndexResume, mindChunks, stClaude, claudeMsg, aiUsage, aiReserve, narrCleanTitle, narrAutoLabel, narrTemplate, narrPersonish, narrNamed, narrRow, narrLabelQueue, narrClaim, narrativesCron, narrativesRun, narrAutoTick, narrAutoMode, narrMergeScan, narrMergeApply, narrMergeUndo, narrMergePass, narrAlias, narrAliasMany, narrHeadCover, narrLeaseTake, narrMergeMode, narrNearMode, narrOpposite: narrOppositeOf, narrRefresh, arcNewsSnap, arcCoreRow, coreNewsTick, arcTagFill, buildAllNews, bskySearch, bskyCronQueries, deskIssueIds, socialSummary, tickClock, tickSave, denPipeline, lexIssueQueries };
 // the Studio job runner is exported by name so the committed harness can drive the tick without the whole schedule
 export { studioCron as __studioCron };
 // p71 (DEN.md s.10.13): the Den's helpers and stages a harness reads directly. Each lane of the p71 build adds any further
@@ -24679,10 +25167,12 @@ const AXIOM_WORKER = {
           if (path === '/studio/suggest') { const pair = await stAsset(env, qf('asset')); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404); return jsonResp(await stSuggestPeek(env, pair.project, pair.asset)); }
           if (path === '/studio/comments') { const pair = await stAsset(env, qf('asset')); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404); const rows = (await env.MIND_DB.prepare('SELECT * FROM studio_comments WHERE asset=? ORDER BY created LIMIT 400').bind(pair.asset.id).all()).results || []; return jsonResp({ ok: true, asset: pair.asset.id, comments: rows.map(r => ({ id: r.id, version: r.version, who: r.who, text: r.text, pin: pjs(r.pin, null), mentions: pjs(r.mentions, []), resolved: !!r.resolved, resolvedBy: r.resolved_by || '', created: r.created, mine: !!(auth.pid && r.pid === auth.pid) })), open: rows.filter(r => !r.resolved).length }); }
           if (path === '/studio/presence') { const pair = await stAsset(env, qf('asset')); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404); const since = Date.now() - 10 * 60000; const rows = (await env.MIND_DB.prepare('SELECT who, name, at, version FROM studio_drafts WHERE asset=? AND at>?').bind(pair.asset.id, since).all()).results || []; const me = auth.pid || stStr(auth.name, 60); return jsonResp({ ok: true, asset: pair.asset.id, editing: rows.filter(r => r.who !== me).map(r => ({ name: r.name || 'someone', at: r.at, version: r.version })), note: 'From unsaved drafts in the last ten minutes: someone working on this asset now.' }); }
-          if (path === '/studio/templates') { const pair = await stAsset(env, qf('asset')); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404); const r = await stTemplates(env, pair.project, pair.asset, { q: qf('q') }); return jsonResp(Object.assign({ ok: !r.error }, r), r.status || 200); }
+          if (path === '/studio/approaches') return jsonResp({ ok: true, max: ST_VARIATIONS_MAX, approaches: ST_VARIATION_APPROACHES.map(x => ({ id: x.id, name: x.name, about: x.about })) });
+    if (path === '/studio/templates') { const pair = await stAsset(env, qf('asset')); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404); const r = await stTemplates(env, pair.project, pair.asset, { q: qf('q'), scheme: qf('scheme'), align: qf('align') }); return jsonResp(Object.assign({ ok: !r.error }, r), r.status || 200); }
           if (path === '/studio/used') { const pair = await stAsset(env, qf('asset')); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404); const v = qf('version') ? await stVersion(env, qf('version')) : await stCurrent(env, pair.asset); if (!v || v.asset !== pair.asset.id) return jsonResp({ error: 'unknown_version' }, 404); return jsonResp(await stUsed(env, pair.project, pair.asset, v)); }
           if (path === '/studio/readiness') { const pair = await stAsset(env, qf('asset')); if (!pair) return jsonResp({ error: 'unknown_asset' }, 404); const v = qf('version') ? await stVersion(env, qf('version')) : await stCurrent(env, pair.asset); if (v && v.asset !== pair.asset.id) return jsonResp({ error: 'unknown_version' }, 404); return jsonResp(Object.assign({ ok: true, asset: pair.asset.id, version: v ? v.id : '' }, await stReadiness(env, pair.project, pair.asset, v))); }
           // P8: what the brief settles, assumes and leaves open; sourced suggestions for its fields; the campaign identity audit
+          if (path === '/studio/news') return jsonResp(await stNews(env, qf('ns'), { days: qf('days') }));   // p86
           if (path === '/studio/intake/feed') return jsonResp(await stIntakeFeed(env, qf('ns')));
           if (path === '/studio/clients') return jsonResp(await stClients(env, String(qf('ns') || '').split(',')));
           if (path === '/studio/workflow') { const p = await stGet(env, qf('project'), { light: true }); if (!p) return jsonResp({ error: 'unknown_project' }, 404); return jsonResp({ ok: true, workflow: p.workflow }); }
@@ -24811,7 +25301,7 @@ const AXIOM_WORKER = {
           const sid = stId('s'); const paras = text.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean); const passages = {}; paras.forEach((x, i) => { passages['p' + (i + 1)] = x.slice(0, 2000); });
           await env.MIND_DB.prepare('INSERT INTO studio_sources(id,project,kind,name,text,passages,claims,provenance,who,created) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(sid, p.id, 'analyse:' + kind, name, text, jsonFit(passages, 60000), '[]', stStr(prov, 200), who, Date.now()).run();
           await stBump(env, p.id); await stEvent(env, p.id, 'source', { text: 'Source added: ' + name + ' (' + paras.length + ' passages, from ' + stStr(prov, 120) + '). It is read against the client as a job (stage analyse).', source: sid }, who);
-          return jsonResp({ ok: true, id: sid, name, kind, passages: paras.length });
+          return jsonResp({ ok: true, id: sid, name, kind, passages: paras.length, chars: text.length });
         }
         // S17: a person confirms a step of the guided workflow (brief reviewed, objectives, strategy); downstream work is never touched silently
         if (path === '/studio/workflow/confirm') {
@@ -25358,12 +25848,18 @@ const AXIOM_WORKER = {
             if (judged && curV && keyOf(judged) !== keyOf(curV) && (ins.fix.kind === 'edit' || curV.mode === 'finished')) return jsonResp({ error: 'other_picture', detail: 'This correction was written for another picture (the one on version ' + ins.version + '), so it is not applied to this one. Review the current picture to get a correction for it. Nothing was spent.', version: ins.version, current: pair.asset.current }, 409);
           }
           if (ins.version && pair.asset.current && ins.version !== pair.asset.current && !sb.force) return jsonResp({ error: 'stale', detail: 'This inspection judged version ' + ins.version + '; the asset is now at ' + pair.asset.current + '. Inspect the current version instead, or send force:true to apply the correction anyway.', version: ins.version, current: pair.asset.current }, 409);
-          const instruction = stStr(sb.instruction, 600).trim() || ins.fix.instruction; const kind = ins.fix.kind; let job = null;
+          const instruction = stStr(sb.instruction, 600).trim() || ins.fix.instruction; const kind = ins.fix.kind; let job = null; let no = null;
+          // p86: a painted piece is corrected as a whole, by the one road that carries its mark files and its words; a correction that
+          // started nothing is answered with why and is not recorded as applied (it used to close the correction with no job behind it)
+          const curF = await stCurrent(env, pair.asset); const whole = !!(curF && curF.mode === 'finished' && curF.image && curF.image.key);
+          if (whole && kind !== 'copy') { const r = await stFinishedRegenerate(env, p, pair.asset, { instruction, fresh: kind === 'render', correction: ins.eid, __pid: auth.pid }, who); if (r.error) no = r; else job = r.job; }
+          else
           // p76: a correction that names a layer is scoped to it, as an edit made with that layer selected is
-          if (kind === 'design' || kind === 'copy') { const r = await stJobCreate(env, { pid: auth.pid, project: p.id, stage: 'revise', input: Object.assign({ target: 'asset', asset: pair.asset.id, instruction }, (ins.fix.layers || []).length ? { layers: ins.fix.layers.slice(0, 12) } : {}), idem: 'fix:' + ins.eid }, who); job = r.job ? r.job.id : null; }
+          if (kind === 'design' || kind === 'copy') { const r = await stJobCreate(env, { pid: auth.pid, project: p.id, stage: 'revise', input: Object.assign({ target: 'asset', asset: pair.asset.id, instruction }, (ins.fix.layers || []).length ? { layers: ins.fix.layers.slice(0, 12) } : {}), idem: 'fix:' + ins.eid }, who); job = r.job ? r.job.id : null; if (!job) no = r; }
           else { const cur = await stCurrent(env, pair.asset); const ctx = await stContext(env, p, { channels: [] }); const L = (cur && cur.layout) || {}; const rg = (L.regions || []).find(x => x.role === 'background');
             const prompt = kind === 'edit' ? 'Edit the current image: ' + instruction + '. Keep everything else exactly as it is.' : (L.v === 5 && rg ? stRegionPrompt(L, rg, cur.copy, ctx, pair.asset.format) : stArtPrompt({ visual: (cur.context || {}).visual, headline: cur.copy.headline, support: cur.copy.support }, null, ctx, pair.asset.format, L.template || 'plain', L.design)) + '\nCORRECTION FROM THE ART DIRECTOR: ' + instruction;
-            const r = await stJobCreate(env, { pid: auth.pid, project: p.id, asset: pair.asset.id, stage: 'render', input: { prompt, edit: kind === 'edit', approach: cur && cur.mode === 'artwork' ? 'artwork' : undefined, baked: L.baked, referenceIds: rg ? rg.refs : [], aspect: pair.asset.format, size: (cur && cur.image && cur.image.size) || env.IMAGE_SIZE || '2K', note: (kind === 'edit' ? 'edit: ' : 're-brief: ') + instruction.slice(0, 60) }, idem: 'fix:' + ins.eid }, who); job = r.job ? r.job.id : null; }
+            const r = await stJobCreate(env, { pid: auth.pid, project: p.id, asset: pair.asset.id, stage: 'render', input: { prompt, edit: kind === 'edit', approach: cur && cur.mode === 'artwork' ? 'artwork' : undefined, baked: L.baked, referenceIds: rg ? rg.refs : [], aspect: pair.asset.format, size: (cur && cur.image && cur.image.size) || env.IMAGE_SIZE || '2K', note: (kind === 'edit' ? 'edit: ' : 're-brief: ') + instruction.slice(0, 60) }, idem: 'fix:' + ins.eid }, who); job = r.job ? r.job.id : null; if (!job) no = r; }
+          if (no) return jsonResp(Object.assign({ detail: 'The correction could not be started, so it is not recorded as applied. Nothing was spent.' }, no, { error: no.error || 'not_started' }), no.status || 409);
           await stEvent(env, p.id, 'inspection_applied', { eid: ins.eid, asset: pair.asset.id, fixKind: kind, instruction, job, round: ins.round, text: 'Correction applied (' + kind + ', round ' + ins.round + ' of 2): ' + instruction + (job ? ' - running as job ' + job : '') }, who);
           await stBump(env, p.id);
           return jsonResp({ ok: true, job, kind, round: ins.round, asset: pair.asset.id, from: pair.asset.current });

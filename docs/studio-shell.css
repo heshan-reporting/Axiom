@@ -914,6 +914,25 @@ body.in-studio #studio-root{height:100%}
 #studio-root .st .st-cd-h{margin:4px 0 0;font:650 10.5px/1 var(--sk-font);letter-spacing:.12em;text-transform:uppercase;color:var(--sk-quiet)}
 #studio-root .st .st-partner.st-cd .st-composer{background:rgba(14,17,19,.86);border-top:1px solid color-mix(in srgb,var(--st-client-accent,var(--sk-accent)) 24%,var(--sk-line))}
 #studio-root .st .st-sugg-use{margin-right:6px}
+/* p86 / r61: a proposal is one card - the picture it is about, the words that would change (old beside new), the cost on the button */
+#studio-root .st .st-proposal{display:flex;flex-direction:column;gap:10px;margin-top:8px;padding:12px;border:1px solid color-mix(in srgb,var(--st-client-accent,var(--sk-accent)) 34%,var(--sk-line));border-radius:10px;background:var(--sk-panel)}
+#studio-root .st .st-proposal[data-state="do"],#studio-root .st .st-proposal[data-state="decline"],#studio-root .st .st-proposal[data-state="stale"]{border-color:var(--sk-line)}
+#studio-root .st .st-proposal .st-ul{margin:0;padding-left:16px;font-size:12px;line-height:1.5;color:var(--sk-ink-2)}
+#studio-root .st .st-prop-items{display:flex;flex-direction:column;gap:10px}
+#studio-root .st .st-prop-item{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:start;font-size:12.5px;color:var(--sk-ink)}
+#studio-root .st .st-prop-pic{margin:0;width:64px;min-height:64px;border-radius:6px;overflow:hidden;background:color-mix(in srgb,var(--sk-ink) 8%,transparent)}
+#studio-root .st .st-prop-pic img{display:block;width:100%;height:auto}
+#studio-root .st .st-prop-pic.none{border:1px dashed var(--sk-line);background:none}
+#studio-root .st .st-prop-words{margin:6px 0 0;display:flex;flex-direction:column;gap:6px}
+#studio-root .st .st-prop-words dt{font:600 10.5px/1.3 var(--sk-font);color:var(--sk-quiet)}
+#studio-root .st .st-prop-words dd{margin:1px 0 0;line-height:1.45;overflow-wrap:anywhere}
+#studio-root .st .st-prop-words s{color:var(--sk-quiet);text-decoration-thickness:1px}
+#studio-root .st .st-prop-words ins{text-decoration:none;font-weight:600;color:var(--sk-ink)}
+#studio-root .st .st-prop-go{display:flex;flex-wrap:wrap;gap:8px}
+#studio-root .st .st-starters{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#studio-root .st .st-starter{min-height:30px;padding:5px 11px;border:1px solid var(--sk-line);border-radius:999px;background:transparent;color:var(--sk-ink);font:500 12px/1.3 var(--sk-font);text-align:left;cursor:pointer;transition:border-color .16s,background-color .16s}
+#studio-root .st .st-starter:hover{border-color:var(--st-client-accent,var(--sk-accent));background:color-mix(in srgb,var(--st-client-accent,var(--sk-accent)) 10%,transparent)}
+#studio-root .st .st-starter:focus-visible{outline:2px solid var(--st-client-accent,var(--sk-accent));outline-offset:2px}
 @media (prefers-reduced-transparency:reduce){#studio-root .st .st-partner.st-cd{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--sk-panel)}}
 #studio-root .st[data-st-theme="light"] .st-partner.st-cd{background:linear-gradient(180deg,color-mix(in srgb,var(--st-client-accent,var(--sk-accent)) 8%,rgba(255,255,255,.86)) 0,rgba(255,255,255,.8) 180px)}
 @media (prefers-color-scheme:light){#studio-root .st[data-st-theme="system"] .st-partner.st-cd{background:linear-gradient(180deg,color-mix(in srgb,var(--st-client-accent,var(--sk-accent)) 8%,rgba(255,255,255,.86)) 0,rgba(255,255,255,.8) 180px)}}
@@ -1001,6 +1020,24 @@ body.in-studio #studio-root{height:100%}
 
 /* P52: templates, the resize preview, the measured design score, brand control */
 #studio-root .st-tpl-search { width: 100%; margin: 8px 0; }
+/* r61: the template library - purpose, colourway and alignment as quiet pressed buttons over one grid; and the Full AI approaches */
+#studio-root .st .st-tpl-bar{display:flex;flex-direction:column;gap:8px;margin:8px 0 12px}
+#studio-root .st .st-tpl-bar .st-tpl-search{margin:0}
+#studio-root .st .st-tpl-row{display:flex;flex-wrap:wrap;gap:6px}
+#studio-root .st .st-tpl-sw,#studio-root .st .st-tpl-chip{display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:4px 10px;border:1px solid var(--sk-line);border-radius:7px;background:transparent;color:var(--sk-ink-2);font:550 12px/1.2 var(--sk-font);cursor:pointer;transition:border-color .16s,background-color .16s,color .16s}
+#studio-root .st .st-tpl-sw i{width:16px;height:16px;border-radius:4px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sk-ink) 22%,transparent)}
+#studio-root .st .st-tpl-sw:hover,#studio-root .st .st-tpl-chip:hover{border-color:color-mix(in srgb,var(--sk-ink) 40%,var(--sk-line));color:var(--sk-ink)}
+#studio-root .st .st-tpl-sw[aria-pressed="true"],#studio-root .st .st-tpl-chip[aria-pressed="true"]{border-color:var(--st-client-accent,var(--sk-accent));background:color-mix(in srgb,var(--st-client-accent,var(--sk-accent)) 16%,transparent);color:var(--sk-ink)}
+#studio-root .st .st-tpl-sw:focus-visible,#studio-root .st .st-tpl-chip:focus-visible,#studio-root .st .st-way:focus-visible{outline:2px solid var(--st-client-accent,var(--sk-accent));outline-offset:2px}
+#studio-root .st .st-ways{display:flex;flex-direction:column;gap:10px;padding:12px 0 4px}
+#studio-root .st .st-ways-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+#studio-root .st .st-way{display:flex;flex-direction:column;gap:3px;align-items:flex-start;min-height:64px;padding:10px 12px;border:1px solid var(--sk-line);border-radius:8px;background:transparent;color:var(--sk-ink);font:400 12px/1.4 var(--sk-font);text-align:left;cursor:pointer;transition:border-color .16s,background-color .16s}
+#studio-root .st .st-way b{font-weight:620;font-size:12.5px}
+#studio-root .st .st-way span{color:var(--sk-ink-2)}
+#studio-root .st .st-way em{font-style:normal;font-size:11px;color:var(--sk-quiet)}
+#studio-root .st .st-way:hover{border-color:color-mix(in srgb,var(--sk-ink) 40%,var(--sk-line))}
+#studio-root .st .st-way[aria-pressed="true"]{border-color:var(--st-client-accent,var(--sk-accent));background:color-mix(in srgb,var(--st-client-accent,var(--sk-accent)) 16%,transparent)}
+#studio-root .st .st-way:disabled{opacity:.45;cursor:default}
 #studio-root .st-resize-prev { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 8px 0; }
 #studio-root .st-dscore, #studio-root .st-brandctl { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--st-line, #262c30); }
 #studio-root .st-dscore-n { font-variant-numeric: tabular-nums; font-family: var(--st-mono, ui-monospace, monospace); min-width: 2.5em; text-align: right; }
