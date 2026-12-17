@@ -188,7 +188,7 @@ await T.t('EB7 Client review takes a Full AI creative once its painted words and
   g = await api('GET', '/studio/get?id=' + PID); let a = g.assets.find(x => x.id === b.id); const v = a.versions.find(x => x.id === a.current);
   eq(v.mode, 'finished'); ok(v.image && v.image.key, 'the painting landed'); eq([a.readiness.technical, a.readiness.production], ['not_applicable', false]);
   await openForm(); ok(await row().locator('input').isDisabled(), 'not read back: it cannot be chosen');
-  const t1 = await row().textContent(); ok(/painted words and mark not read back yet/.test(t1) && /Review in the Creative Partner/.test(t1) && !/so the Studio measures it/.test(t1), t1);
+  const t1 = await row().textContent(); ok(/words and logo not checked yet/.test(t1) && /Check it/.test(t1) && !/so the Studio measures it/.test(t1), t1);
   // p82: the form opens with the ready pieces ticked; with none ticked there is nothing to make a link of
   const untick = async () => { const on = page.locator(form + 'label.st-share-pick input:checked'); while (await on.count()) await on.first().uncheck(); };
   await untick(); ok(await page.locator(form + 'button:has-text("Create the link")').isDisabled(), 'and no link can be made of nothing');
@@ -198,7 +198,7 @@ await T.t('EB7 Client review takes a Full AI creative once its painted words and
   READBACK = { fidelity: 5, hierarchy: 5, readability: 5, relevance: 5, identity: 5, reasons: {}, words: { present: [v.copy.headline, v.copy.support, v.copy.cta].filter(Boolean), wrong: [], missing: [] }, marks: { present: (v.layout.baked || []).filter(x => x === 'logo' || x === 'wordmark'), missing: [], wrong: [] }, issues: [], verdict: 'ship', fix: { kind: 'none', instruction: '' }, note: '' };
   const ij = await api('POST', '/studio/job', { project: PID, asset: b.id, stage: 'inspect', input: { asset: b.id, composed: false } }); const done = await step(ij.job.id); eq(done.state, 'done', done.error);
   a = (await api('GET', '/studio/get?id=' + PID)).assets.find(x => x.id === b.id); eq(a.readiness.production, true, JSON.stringify(a.readiness.baked));
-  await openForm(); ok(!(await row().locator('input').isDisabled()), 'read back: it can be chosen'); ok(!/not read back|not validated|not generated/.test(await row().textContent()), await row().textContent());
+  await openForm(); ok(!(await row().locator('input').isDisabled()), 'read back: it can be chosen'); ok(!/not read back|not checked|not validated|not generated/.test(await row().textContent()), await row().textContent());
   ok(await row().locator('input').isChecked(), 'p82: a ready piece is ticked when the form opens'); await untick(); await row().locator('input').check(); await page.click(form + 'button:has-text("Create the link")');
   await page.waitForSelector(R + '.st-offer-box[aria-label="New review link"] input[aria-label="Review link"]', { timeout: 15000 });
   const link = await page.inputValue(R + '.st-offer-box[aria-label="New review link"] input[aria-label="Review link"]'); REVIEW_LINK = link; ok(/review\.html/.test(link), 'the link is shown once: ' + link.slice(0, 60));

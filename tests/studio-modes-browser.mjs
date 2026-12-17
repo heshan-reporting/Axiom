@@ -47,14 +47,14 @@ await T.t('the production mode is chosen in Design once the words are ready: bot
 });
 await T.t('the asset view shows one bitmap labelled as such: no layout editor, no draggable layers, painted words read-only, caption editable, Regenerate and Switch to Editable offered', async () => {
   await page.click(R + '.st-step:has(.st-step-l:text-is("Create"))'); { const a0 = page.locator(R + '.st-assetpick, ' + R + '.st-pagechip').first(); if (await a0.count()) await a0.click(); } await page.waitForSelector(R + '.st-finnote');
-  const note = await page.textContent(R + '.st-finnote'); ok(/Finished creative/.test(note) && /One bitmap/.test(note) && /nothing on it can be dragged or retyped/.test(note), note);
+  const note = await page.textContent(R + '.st-finnote'); ok(/Finished creative/.test(note) && /One bitmap/.test(note) && /nothing on it can be dragged or retyped/.test(note) && note.length < 120, note);
   eq(await page.$(R + '.st-le-layer'), null, 'no editable layers on a bitmap'); ok(await page.isDisabled(R + '.st-dock-btn:has-text("Layers")'), 'and no Layers tool');
   const tag = await page.textContent(R + '.st-comp-tag'); ok(/finished creative: one bitmap/.test(tag) && /nothing composed over it/.test(tag), tag);
   eq(await page.$(R + '.st-readystrip'), null, 'no technical validation strip: there is nothing to measure');
   eq(await page.$(R + '.st-ad'), null, 'no art direction concepts on a bitmap (they would propose layouts)');
   await tool(page, 'Text'); ok(await page.isDisabled(R + '#st-f-headline'), 'the headline field is read-only'); ok(await page.$(R + '.st-field:has(#st-f-headline) .st-chip:has-text("in the artwork")'), 'and says why');
   ok(!(await page.isDisabled(R + '#st-f-caption')), 'the caption stays editable');
-  const fin = await page.textContent(R + '.st-finished'); ok(/Finished creative/.test(fin) && /not read back yet/.test(fin) && /Technical validation does not apply/.test(fin), fin);
+  const fin = await page.textContent(R + '.st-finished'); ok(/Full AI/.test(fin) && !/ready to approve/.test(fin) && !/Technical validation/.test(fin), fin); eq(await page.locator(R + '.st-finished [data-fix]').count(), 1, 'one line and one button to fix it'); ok(/\(1 model call\)/.test(await page.textContent(R + '.st-finished [data-fix]')), 'a check, not a painting: ' + await page.textContent(R + '.st-finished [data-fix]'));
   ok(await page.$(R + '.st-finished .btn:has-text("Regenerate (1 render)")'), 'Regenerate offered'); ok(await page.$(R + '.st-finished .btn:has-text("Switch to Editable (free)")'), 'Switch to Editable offered');
   // a caption edit is a version of the same bitmap
   const before = (await api('GET', '/studio/get?id=' + pid)).assets[0].versions.length;
@@ -68,7 +68,7 @@ await T.t('Review waits for the painted words and the mark to be read back, and 
   const q = await page.textContent(R + '#st-tab-checks'); ok(/technical validation does not apply/.test(q) && /not applicable/.test(q) && /not verified/.test(q), q.slice(0, 400));
   // 9 December 2026: the approval of a finished creative's design waits for the reading; the button says so rather than offering an "approve anyway" that led nowhere
   const apb = page.locator(R + '.st-approve button:has-text("Approve design")'); eq(await apb.count(), 1); ok(await apb.isDisabled(), 'the design of an unread finished creative cannot be approved on the canvas');
-  ok(/read back/.test(await apb.getAttribute('title') || '') && /Review/.test(await apb.getAttribute('title') || ''), 'and the button says what it waits for: ' + await apb.getAttribute('title'));
+  ok(/checked/.test(await page.textContent(R + '.st-approve .st-appr-why')), 'and says what it waits for, beside the button');
   // the caption edit was a copy change: mark the words ready again
   await page.click(R + '.st-step:has(.st-step-l:text-is("Copy"))'); await page.waitForSelector(R + '.st-ready-check input:not([disabled])');
   if (!(await page.isChecked(R + '.st-ready-check input'))) { await page.click(R + '.st-ready-check input'); await page.waitForFunction(() => /Ready for design/.test(document.querySelector('#studio-root .st-copy-badge').textContent), null, { timeout: 15000 }); }

@@ -5060,3 +5060,54 @@ page cannot be read is written from its headline only when the person says so, a
   `tests/studio-designs-browser.mjs` (2), and the Partner's 9 and 5. All with mocked models.
 - Not done: no real model or image call has been made with any of this, so the quality of real drafts from a story is unseen. The
   first direction is taken because none is marked as recommended. Only the first Full AI variation to land is reviewed by itself.
+
+## 78. A Full AI piece that can be approved (build `2026-12-17.studio-p87`, page `?v=r62`; 17 December 2026)
+
+Reported by the Brisbane team on 17 December 2026 (Express build, Full AI, MCA): the design could not be approved, regenerating
+did not move it on, and the screen said too much. Two faults, and the wording.
+
+### 78.1 Words from our own brief were painted on the tile
+
+The copywriter's brief said "Instagram with the human consequence". The model set THE HUMAN CONSEQUENCE above the headline as a
+kicker and it was painted. Under p85 a regeneration dropped it from the record, so every later reading called it an unapproved
+word and the piece could never pass. Under p86 it was carried and passed, but it was still printed for the public.
+
+- The brief now says how to write for each channel in plain terms, and the plan rules say a kicker or label is written for the
+  public, never the name of the angle, direction, channel's job or element's role.
+- `stIsBriefWords` (list `ST_BRIEF_WORDS`, plus the chosen direction's title) drops such an element from a model's plan in
+  `stPlanNormalise`, with the reason in `unsupported`. A layout the team made (`keepStyle`) keeps every word they set.
+- A piece painted before this build: such words are left out of the painter's brief and of the reading's list of the team's own
+  words, so the reading calls them stray rather than waving them through.
+- `POST /studio/finished/regenerate` takes `remove: [...]`: words the last reading of this picture found unapproved, or that the
+  record says were painted beyond the copy. The same picture is edited to paint them out (one render) and they leave
+  `bakedText`. Any other word is refused with `not_on_picture` and nothing is spent.
+
+### 78.2 A logo that is lettering was "not seen"
+
+MCA's logo is lettering. The reader answered "wordmark", or the client's name, and the piece was held for a missing logo.
+
+- The reader is told which word to use when one mark is expected, and not to list its lettering as unapproved words.
+- Where one mark is expected and the campaign has no separate wordmark file (or, for a wordmark, the client no logo), `logo`,
+  `wordmark` and the client's or mark's name count as that one mark. The client's name read as words is not an unapproved word
+  when the mark was seen.
+- Still held: a mark the reader says is missing, a mark it says is wrong, and something else read in its place.
+
+### 78.3 One line, one button
+
+The Finished panel under the picture now says what the piece needs in one line and offers the one button that does it: Check it
+(1 model call), Remove "..." (1 render), Paint them in (1 render), Check again, or Switch to Editable when the mark is drawn
+wrongly. Regenerate, variations and the approaches stay as quiet buttons beside it. The long explanations under the canvas, in
+Quality and in the Creative Partner's introduction are cut to a line; "Human approval" is "Approval", and the reason the design
+cannot yet be approved is shown beside the button rather than only on hover. The rest of the Studio says "checked" where it said
+"read back". The client-replies box says to ask the Automation team when it is not connected and the person cannot connect it.
+
+### 78.4 Evidence and limits
+
+- `tests/studio-approval-worker.mjs` (5, new): the brief's words never reach a tile and real labels do; the brief no longer hands
+  over a label; a piece already painted is read as having a stray word and one press paints it out and can then be approved; a
+  lettering logo passes under any of its names while a missing or wrong mark still holds; the client's name is not a stray word.
+- Backend 134 of 134; browser 95 of 95 (`studio-variations-browser` rerun alone after a port clash, `studio-modes-browser` rerun after its
+  wording check was updated); check 33 of 33. Mocked models only: no real model or image call was made, so
+  whether the image model removes the words cleanly in one pass is unseen.
+- Not changed, waiting on the owner: one review sheet per campaign rather than per client, keeping client approvals out of Slack,
+  and a company web address for review links.
