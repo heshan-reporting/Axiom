@@ -1,5 +1,5 @@
 /* Client review tells the team (build p82; the sheet side rebuilt in p84). What a client does on a review link - a comment, a
- * change request, an approval - is posted to the agency's Slack and written into the client's review sheet in Google Sheets:
+ * change request, an approval - was posted to the agency's Slack (until p88: no longer) and is written into the client's review sheet in Google Sheets:
  * an Overview row a piece, and a tab a project with one column a piece (the artwork, the copy first shown, the client's
  * decision, the changes asked for, the updated copy and its decision). Slack and the sheet script are MOCKED: nothing leaves
  * this machine.
@@ -7,9 +7,8 @@
  *   CN2 connecting is a staff step (not a reader's, not a tester link's). The one shared sheet script is paired once (the
  *       Studio makes the key); a client is then its sheet's ordinary address, laid out as it is connected; a wrong address,
  *       a missing connection and a sheet the script cannot edit are each explained; no answer gives a secret back
- *   CN3 a change request, a comment and an approval each post one Slack message naming the client, project, piece, version,
- *       the reviewer's name as given and their words, with a link that opens the project; opening a link posts nothing
- *   CN4 a Slack that refuses never fails the client's reply; the thread records that the team was not told
+ *   CN3 p88: a change request, a comment and an approval post nothing to Slack (Heshan, 17 Dec 2026), even with an address kept
+ *   CN4 p88: Slack is never tried for a client reply, so no Slack failure is recorded
  *   CN5 sharing writes the sheet: the rows in their sections, one column a piece, the copy first shown, Awaiting client
  *   CN6 the sheet follows the review: Changes requested with who and when, then the updated copy with its own decision,
  *       then Approved; the first copy stays where it was; the Overview says who has the next move
@@ -33,7 +32,7 @@ w.answer(/hooks\.slack\.com/, async (u, init) => { slack.push({ url: u, body: JS
 w.answer(/script\.google\.com/, async (u, init) => { const b = JSON.parse(init.body); const J = o => new Response(JSON.stringify(o), { status: 200 });
   if (b.pieces) { sheet.push({ url: u, body: b }); return sheetAnswer ? sheetAnswer() : J({ ok: true, url: 'https://docs.google.com/spreadsheets/d/' + SID + '/edit#gid=7', pieces: b.pieces.length }); }
   hub.push({ url: u, body: b }); if (hubAnswer) return hubAnswer(b);
-  return J(b.claim ? { ok: true, claimed: true } : { ok: true, url: 'https://docs.google.com/spreadsheets/d/' + SID + '/edit', title: 'MCA - Creative Studio review' }); });
+  return J(b.claim ? { ok: true, claimed: true } : { ok: true, guarded: true, url: 'https://docs.google.com/spreadsheets/d/' + SID + '/edit', title: 'MCA - Creative Studio review' }); });
 const LABELS = ['Creative', 'Platform', 'Shared with the client', 'Status', 'Go-live date', 'Artwork', 'Artwork version', 'Client decision on the artwork', 'Client comments on the artwork', 'Copy first shown', 'Client decision on the copy',
   'Changes the client asked for', 'Updated copy', 'Client decision on the updated copy', 'Open the artwork', 'Open in the Creative Studio', 'Live post link', 'Client lead', 'Final sign-off', 'Studio reference'];
 let KEY = '';
@@ -59,8 +58,7 @@ await T.t('CN1: nothing is connected by default: a client reply posts nowhere, a
 await T.t('CN2: connecting is a staff step: the shared script is paired once, a client is its sheet\'s ordinary address, and no answer gives a secret back', async () => {
   eq((await call('POST', '/studio/connections', { ns: 'mca', slack: SLACK }, 'read-key')).status, 403, 'a reader cannot connect');
   const g = await call('POST', '/studio/connections', { ns: 'mca', slack: SLACK }, 'guest-key-000001'); eq(g.status, 403, 'a tester link cannot connect: ' + g.text);
-  eq((await call('POST', '/studio/connections', { ns: 'mca', slack: 'https://evil.example/hooks/x' })).body.error, 'bad_slack_address');
-  eq((await call('POST', '/studio/connections', { ns: 'mca', slack: 'http://hooks.slack.com/services/T/B/x' })).body.error, 'bad_slack_address', 'https only');
+  const sl = await call('POST', '/studio/connections', { ns: 'mca', slack: SLACK }); eq([sl.status, sl.body.error], [410, 'slack_off'], 'p88: client replies are not posted to Slack, so no address is taken');
   const early = await call('POST', '/studio/connections', { ns: 'mca', sheet: SHEET }); eq([early.status, early.body.error], [409, 'sheet_hub_missing'], 'a sheet cannot be connected before the shared script is');
   eq((await call('POST', '/studio/connections', { ns: 'mca', hub: 'https://script.google.com.evil.example/macros/s/x/exec' })).body.error, 'bad_hub_address');
   eq((await call('POST', '/studio/connections', { ns: 'mca', hub: SHEET })).body.error, 'bad_hub_address', 'a sheet is not the script'); eq(hub.length, 0, 'nothing was asked of anyone yet');
@@ -74,41 +72,35 @@ await T.t('CN2: connecting is a staff step: the shared script is paired once, a 
   hubAnswer = () => new Response(JSON.stringify({ ok: false, error: 'cannot open the sheet' }), { status: 200 });
   const shut = await call('POST', '/studio/connections', { ns: 'mca', sheet: SHEET }); eq([shut.status, shut.body.error], [502, 'sheet_not_reachable'], shut.text); ok(/edit/.test(shut.body.detail), shut.body.detail);
   eq((await call('GET', '/studio/connections?ns=mca')).body.sheet, false, 'a sheet the script cannot open is not kept'); hubAnswer = null; hub.length = 0;
-  const r = await call('POST', '/studio/connections', { ns: 'mca', slack: SLACK, sheet: SHEET }); eq(r.status, 200, r.text); eq([r.body.slack, r.body.sheet, r.body.hub], [true, true, true]);
+  const r = await call('POST', '/studio/connections', { ns: 'mca', sheet: SHEET }); eq(r.status, 200, r.text); eq([r.body.slack, r.body.sheet, r.body.hub], [false, true, true]);
   eq(r.body.sheetUrl, 'https://docs.google.com/spreadsheets/d/' + SID + '/edit', 'the sheet itself is no secret'); eq(r.body.sheetTitle, 'MCA - Creative Studio review');
-  eq(hub.length, 1, 'the sheet is laid out as it is connected'); const su = hub[0].body; eq([su.v, su.key, su.sheet, su.setup, su.client], [2, KEY, SID, true, 'Minerals Council of Australia']);
+  eq(hub.length, 1, 'the sheet is laid out as it is connected'); const su = hub[0].body; eq([su.v, su.key, su.sheet, su.setup, su.guard, su.client], [2, KEY, SID, true, true, 'Minerals Council of Australia']);
   eq([].concat(...su.layout.map(x => x.rows.map(y => y.l))), LABELS);
-  const c = await call('GET', '/studio/connections?ns=mca', null, 'read-key'); eq([c.body.slack, c.body.sheet, c.body.hub, c.body.canEdit], [true, true, true, false]);
+  const c = await call('GET', '/studio/connections?ns=mca', null, 'read-key'); eq([c.body.slack, c.body.sheet, c.body.hub, c.body.canEdit], [false, true, true, false]);
   ok(!new RegExp('SECRET|' + KEY).test(r.text + h.text + c.text + (await call('GET', '/studio/shares?project=' + P)).text), 'no answer carries an address or the key');
   const other = (await call('GET', '/studio/connections?ns=aep')).body; eq([other.slack, other.sheet, other.hub], [false, false, true], 'another client is not connected by this; the shared script is there for it');
-  const off = await call('POST', '/studio/connections', { ns: 'mca', sheet: '' }); eq([off.body.slack, off.body.sheet, off.body.hub], [true, false, true], 'an empty address disconnects that one only');
+  const off = await call('POST', '/studio/connections', { ns: 'mca', sheet: '' }); eq([off.body.slack, off.body.sheet, off.body.hub], [false, false, true], 'an empty address disconnects that one only');
   await call('POST', '/studio/connections', { ns: 'mca', sheet: SHEET });
 });
 
-await T.t('CN3: a change request, a comment and an approval each post one Slack message with the piece, the name and the words', async () => {
-  slack.length = 0; const s = await share(); TOKEN = s.token; await w.settle(); slack.length = 0;
-  await rev('GET', '/review/get', null, TOKEN); await w.settle(); eq(slack.length, 0, 'opening the link posts nothing');
+await T.t('CN3: p88: a change request, a comment and an approval post nothing to Slack, even with a Slack address kept from before', async () => {
+  w.kv.set('slack_webhooks', JSON.stringify({ 'studio:mca': SLACK }));
+  slack.length = 0; const s = await share(); TOKEN = s.token; await w.settle();
+  await rev('GET', '/review/get', null, TOKEN); await w.settle();
   const v = await cur(A);
   eq((await rev('POST', '/review/decision', { asset: A, version: v, decision: 'changes', text: 'Make the claim softer <b>&</b> shorter', author: 'Morgan' }, TOKEN)).status, 200); await w.settle();
-  eq(slack.length, 1, 'one message'); eq(slack[0].url, SLACK); let t = slack[0].body.text;
-  ok(/Changes requested/.test(t) && /Morgan/.test(t) && /Myth post/.test(t) && /Fuel tax review/.test(t) && /Minerals Council of Australia/.test(t), t);
-  ok(/version 1/.test(t) && /Round 1/.test(t), 'the version and the link\'s label: ' + t);
-  ok(/Make the claim softer &lt;b&gt;&amp;&lt;\/b&gt; shorter/.test(t), 'the client\'s words, with Slack\'s three characters escaped: ' + t);
-  ok(new RegExp('sp=' + P).test(t) && /sn=mca/.test(t) && /v=studio/.test(t), 'a link that opens the project: ' + t);
-  ok(/name as given/.test(t), 'the name is the one typed, and the message says so');
   await rev('POST', '/review/comment', { asset: B, version: await cur(B), text: 'Love this one', pin: null, author: 'Dee' }, TOKEN); await w.settle();
-  eq(slack.length, 2); t = slack[1].body.text; ok(/Comment/.test(t) && /Dee/.test(t) && /Jobs post/.test(t) && /Love this one/.test(t), t);
   await call('POST', '/studio/approve', { asset: B, part: 'copy', decision: 'approve', reason: 'agency ok' });
   eq((await rev('POST', '/review/decision', { asset: B, version: await cur(B), decision: 'approve', author: 'Dee' }, TOKEN)).status, 200); await w.settle();
-  eq(slack.length, 3); t = slack[2].body.text; ok(/Approved/.test(t) && /Dee/.test(t) && /Jobs post/.test(t), t);
-  eq((await rev('POST', '/review/comment', { asset: A, version: 'nope', text: 'x', author: 'T' }, TOKEN)).status, 409); await w.settle(); eq(slack.length, 3, 'a refused reply posts nothing');
+  eq((await rev('POST', '/review/comment', { asset: A, version: 'nope', text: 'x', author: 'T' }, TOKEN)).status, 409); await w.settle();
+  eq(slack.length, 0, 'nothing was posted to Slack');
 });
 
-await T.t('CN4: a Slack that refuses never fails the client reply; the thread records that the team was not told', async () => {
+await T.t('CN4: p88: Slack is never tried for a client reply, so nothing records a Slack failure', async () => {
   slackStatus = 500; slack.length = 0;
   const r = await rev('POST', '/review/comment', { asset: A, version: await cur(A), text: 'Second thought', author: 'Morgan' }, TOKEN); eq(r.status, 200, r.text); await w.settle();
-  eq(slack.length, 1, 'it was tried once');
-  const th = (await call('GET', '/studio/get?id=' + P)).body.thread; ok(th.some(e => e.kind === 'notify_failed' && /Slack/.test(e.text || '')), 'the thread says Slack was not told');
+  eq(slack.length, 0, 'not tried');
+  const th = (await call('GET', '/studio/get?id=' + P)).body.thread; ok(!th.some(e => e.kind === 'notify_failed'), 'no Slack failure is recorded');
   slackStatus = 200;
 });
 
@@ -154,7 +146,7 @@ await T.t('CN6: the sheet follows the review: the change asked for and by whom, 
 });
 
 await T.t('CN7: the links list says what is connected and when the sheet was last written; a failing sheet is said and fails nothing', async () => {
-  let l = (await call('GET', '/studio/shares?project=' + P)).body; eq([l.connections.slack, l.connections.sheet], [true, true]);
+  let l = (await call('GET', '/studio/shares?project=' + P)).body; eq([l.connections.slack, l.connections.sheet], [false, true]);
   eq([l.sheet.ok, l.sheet.url], [true, 'https://docs.google.com/spreadsheets/d/' + SID + '/edit#gid=7']); ok(l.sheet.at > Date.now() - 60000);
   sheetAnswer = () => new Response('<html>Sign in</html>', { status: 200 });
   const m = await call('POST', '/studio/sheet/sync', { project: P }); eq(m.status, 502, m.text); eq(m.body.error, 'sheet_not_written'); ok(/sheet connection/.test(m.body.detail), m.body.detail);
@@ -168,7 +160,7 @@ await T.t('CN7: the links list says what is connected and when the sheet was las
   await call('POST', '/studio/connections', { ns: 'mca', sheet: '' });
   eq((await call('POST', '/studio/sheet/sync', { project: P })).body.error, 'sheet_not_connected');
   await call('POST', '/studio/connections', { ns: 'mca', sheet: SHEET });
-  hub.length = 0; const tt = await call('POST', '/studio/connections/test', { ns: 'mca' }); eq(tt.status, 200, tt.text); eq([tt.body.slack, tt.body.sheet], ['sent', 'answered']);
+  hub.length = 0; const tt = await call('POST', '/studio/connections/test', { ns: 'mca' }); eq(tt.status, 200, tt.text); eq([tt.body.slack, tt.body.sheet], ['off', 'answered'], 'p88: the test posts nothing to Slack');
   eq([hub.length, hub[0].body.ping, hub[0].body.sheet, hub[0].body.key], [1, true, SID, KEY], 'the test asks the script to open this client\'s sheet');
 });
 
@@ -181,7 +173,7 @@ await T.t('CN8: a tester\'s project is marked TEST in both places', async () => 
   eq(sheet.length, 1); ok(/^TEST /.test(sheet[0].body.tab), sheet[0].body.tab);
   const tv = (await g('GET', '/studio/get?id=' + TP)).body.assets[0].current;
   await rev('POST', '/review/comment', { asset: TA, version: tv, text: 'Testing', author: 'Laura' }, s.token); await w.settle();
-  eq(slack.length, 1); ok(/TEST/.test(slack[0].body.text), slack[0].body.text);
+  eq(slack.length, 0, 'p88: nothing to Slack');
   const live = await g('POST', '/studio/sheet/sync', { project: P }); eq(live.status, 403, 'a tester link does not write a live project\'s sheet: ' + live.text);
 });
 

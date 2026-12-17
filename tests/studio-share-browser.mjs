@@ -8,10 +8,11 @@
  *   SB2 the new link comes with a message naming the project, the link and its last day; an email; a preview that is not
  *       counted as the client opening it
  *   SB3 each piece with the client says where it stands: not opened, seen, changes requested, approved by name
- *   SB4 where replies go is said; a member of staff connects Slack from the panel, a wrong address is explained, a test is sent;
- *       a tester's link is not offered the connection
+ *   SB4 p88: where replies go is said, with no Slack; staff pair the shared script and connect the campaign's sheet; what is
+ *       not an address never leaves the page; a client reply posts nothing to Slack
  *   SB5 a connected sheet says when it was last written, opens, and is brought up to date in one press
- *   SB6 a link from Slack or the sheet opens the project at Client review
+ *   SB6 a link from the sheet opens the project at Client review
+ *   SB8 p88: a tester link connects its campaign's sheet and nothing else
  * Run: node --experimental-sqlite tests/studio-share-browser.mjs */
 import { makeStudio, runner, eq, ok, W } from './studio-fixture.mjs';
 import { openProject } from './studio-flow.mjs';
@@ -25,7 +26,7 @@ const HUB = 'https://script.google.com/macros/s/AKfycbSECRETdeploy/exec'; const 
   if (/hooks\.slack\.com/.test(s)) { slack.push(JSON.parse(init.body)); return new Response('ok', { status: 200 }); }
   if (/script\.google\.com/.test(s)) { const b = JSON.parse(init.body); const J = o => new Response(JSON.stringify(o), { status: 200 });
     if (b.pieces) { sheet.push(b); return J({ ok: true, url: 'https://docs.google.com/spreadsheets/d/' + SID + '/edit#gid=7' }); }
-    hub.push(b); return J(b.claim ? { ok: true, claimed: true } : { ok: true, url: 'https://docs.google.com/spreadsheets/d/' + SID + '/edit', title: 'MCA - Creative Studio review' }); }
+    hub.push(b); return J(b.claim ? { ok: true, claimed: true } : { ok: true, guarded: true, url: 'https://docs.google.com/spreadsheets/d/' + SID + '/edit', title: 'MCA - Creative Studio review' }); }
   return base(u, init); }; }
 const T = runner('studio-share-browser (sharing with a client in one press; where each piece stands; where the replies go)');
 const until = async (fn, what, ms = 9000) => { const t0 = Date.now(); let last; while (Date.now() - t0 < ms) { last = await fn(); if (last) return last; await new Promise(r => setTimeout(r, 150)); } throw new Error('timed out: ' + what + ' (last: ' + JSON.stringify(last) + ')'); };
@@ -81,7 +82,7 @@ await T.t('SB2 the new link comes with a message naming the project, the link an
   const peek = await fx.handler.fetch(new Request(W + '/review/get?peek=1', { headers: { 'X-Review-Token': TOKEN } }), fx.env, { waitUntil() {} }); eq(peek.status, 200);
   eq((await api('GET', '/studio/shares?project=' + P)).shares[0].views, 0, 'a preview is not the client opening it');
   await shot(page, '2-link-made');
-  const next = (await page.textContent(made + '.st-share-next')).replace(/\s+/g, ' '); ok(/They open it/.test(next) && /only the 2 pieces you chose/.test(next) && /Slack is off/.test(next) && /You answer here/.test(next), next);
+  const next = (await page.textContent(made + '.st-share-next')).replace(/\s+/g, ' '); ok(/They open it/.test(next) && /only the 2 pieces you chose/.test(next) && /Every reply is listed here/.test(next) && !/Slack/.test(next) && /You answer here/.test(next), next);
   await page.click(made + 'button:has-text("Done")'); eq(await page.$(made), null);
 });
 
@@ -108,55 +109,37 @@ await T.t('SB3 each piece with the client says where it stands: not opened, seen
   eq(await page.locator(R + '.st-review .st-share-links .st-share-link').count(), 1, 'the link is listed'); await shot(page, '3-with-the-client', R + '.st-review');
 });
 
-await T.t('SB4 where replies go is said; staff connect Slack from the panel, a wrong address is explained, a test is sent; a tester\'s link is not offered the connection', async () => {
-  const conn = R + '.st-review .st-share-conn '; const setup = R + '.st-offer-box[aria-label="Connections"] ';
-  ok(/Slack off/.test(await page.textContent(conn)) && /Google Sheet off/.test(await page.textContent(conn)), await page.textContent(conn));
+await T.t('SB4 p88: where replies go is said, with no Slack; staff pair the shared script, then connect the campaign\'s sheet; what is not an address never leaves the page', async () => {
+  const conn = R + '.st-review .st-share-conn '; const setup = R + '.st-offer-box[aria-label="Connections"] '; const said = () => page.textContent(setup + '[role=status]').catch(() => '');
+  ok(/Google Sheet off/.test(await page.textContent(conn)) && !/Slack/.test(await page.textContent(R + '.st-review')), 'the sheet is said, and Slack is not: ' + await page.textContent(conn));
   await page.click(conn + 'button:has-text("Connections")'); await page.waitForSelector(setup);
-  // r59: a browser's password manager fills password boxes with a saved password (seen in Chrome on 15 December 2026, where a
-  // Save then sent one as the Slack address). The address boxes are not password boxes, are still masked, and what is not an
-  // address never leaves the page
-  const slackIn = setup + 'input[aria-label="Slack webhook address"]'; const sent = []; const onReq = r => { if (/\/studio\/connections$/.test(r.url()) && r.method() === 'POST') sent.push(r.postData() || ''); }; page.on('request', onReq);
-  ok((await page.getAttribute(slackIn, 'type')) !== 'password', 'the Slack box is not a password box, so a password manager leaves it alone');
-  eq([await page.getAttribute(slackIn, 'autocomplete'), await page.getAttribute(slackIn, 'data-1p-ignore'), await page.getAttribute(slackIn, 'data-lpignore')], ['off', 'true', 'true'], 'and it is marked for password managers to skip');
-  await page.fill(slackIn, 'a-saved-password-0000'); eq(await page.$eval(slackIn, e => getComputedStyle(e).webkitTextSecurity), 'disc', 'what is typed in it is still masked');
-  await page.click(setup + 'button:has-text("Save")'); await until(async () => /hooks\.slack\.com\/services/.test(await page.textContent(setup + '[role=status]').catch(() => '')), 'what is not an address is explained');
-  ok(/Nothing was sent/.test(await page.textContent(setup + '[role=status]')), 'and the page says it was not sent'); await page.waitForTimeout(300); eq(sent.length, 0, 'nor was it: what is not an address never leaves the page');
-  await page.fill(slackIn, 'https://evil.example/hook'); await page.click(setup + 'button:has-text("Save")');
-  await until(async () => /hooks\.slack\.com\/services/.test(await page.textContent(setup + '[role=status]').catch(() => '')), 'the wrong address explained'); await page.waitForTimeout(300); eq(sent.length, 0, 'an address on another host is not sent either'); page.off('request', onReq);
-  await page.fill(setup + 'input[aria-label="Slack webhook address"]', 'https://hooks.slack.com/services/T000/B000/abcdefSECRET'); await page.click(setup + 'button:has-text("Save")');
-  await until(async () => /Slack on/.test(await page.textContent(conn)), 'Slack on');
-  eq(await page.inputValue(setup + 'input[aria-label="Slack webhook address"]'), '', 'the address is not left on screen'); ok(!/SECRET/.test(await page.textContent(R + '.st-review')), 'nor anywhere in the panel');
-  slack.length = 0; await page.click(setup + 'button:has-text("Send a test")');
-  await until(async () => /Slack: a test message was sent/.test(await page.textContent(setup + '[role=status]').catch(() => '')), 'the test result'); eq(slack.length, 1);
-  await client(TOKEN, 'POST', '/review/comment', { asset: A, version: await curOf(A), text: 'And a new photo', author: 'Morgan' }); await until(async () => slack.length >= 2, 'the reply reached Slack'); ok(/And a new photo/.test(slack[1].text), slack[1].text);
+  const box = await page.textContent(setup); ok(/Set once per campaign/.test(box) && /The Hands Off Our Fuel review sheet/.test(box) && /blank Google Sheet/.test(box), box);
+  eq(await page.$(setup + 'input[aria-label="Slack webhook address"]'), null, 'there is no Slack box');
+  const hubIn = setup + 'input[aria-label="Sheet connection address"]'; const campIn = setup + 'input[aria-label="Campaign sheet address"]';
+  ok(await page.isDisabled(campIn), 'the campaign\'s sheet waits for the sheet connection');
+  // r59: a password manager fills password boxes; the address box is not one, is masked, and what is not an address is never sent
+  const sent = []; const onReq = r => { if (/\/studio\/connections$/.test(r.url()) && r.method() === 'POST') sent.push(r.postData() || ''); }; page.on('request', onReq);
+  ok((await page.getAttribute(hubIn, 'type')) !== 'password', 'not a password box'); eq([await page.getAttribute(hubIn, 'autocomplete'), await page.getAttribute(hubIn, 'data-1p-ignore')], ['off', 'true']);
+  await page.fill(hubIn, 'a-saved-password-0000'); eq(await page.$eval(hubIn, e => getComputedStyle(e).webkitTextSecurity), 'disc', 'masked');
+  await page.click(setup + 'button:has-text("Save")'); await until(async () => /script\.google\.com\/macros/.test(await said()), 'what is not an address is explained');
+  ok(/Nothing was sent/.test(await said())); await page.waitForTimeout(300); eq(sent.length, 0, 'nor was it sent'); page.off('request', onReq);
+  await page.fill(hubIn, HUB); await page.click(setup + 'button:has-text("Save")'); await until(async () => /Sheet connection on/.test(await page.textContent(setup)), 'the connection is paired');
+  eq(hub.length, 1); ok(hub[0].claim && hub[0].claim.length >= 40, 'the Studio made the key itself'); eq(await page.$(hubIn), null, 'the address is not left on screen');
+  await page.fill(campIn, HUB); await page.click(setup + 'button:has-text("Save")'); await until(async () => /docs\.google\.com\/spreadsheets/.test(await said()), 'the script pasted as a sheet is explained');
+  await page.fill(campIn, SHEET); await page.click(setup + 'button:has-text("Save")'); await until(async () => /Google Sheet on, nothing written yet/.test(await page.textContent(conn)), 'the campaign sheet is connected');
+  ok(/The Hands Off Our Fuel campaign sheet/.test(await page.textContent(conn)), 'the card says whose sheet it is: ' + await page.textContent(conn));
+  eq([hub.length, hub[1].setup, hub[1].guard, hub[1].sheet, hub[1].campaign], [2, true, true, SID, 'Hands Off Our Fuel'], 'laid out as it was connected, with the check asked for');
+  eq(await page.getAttribute(conn + 'a:has-text("Open the sheet")', 'href'), 'https://docs.google.com/spreadsheets/d/' + SID + '/edit');
+  ok(!new RegExp('SECRET|' + hub[0].claim).test(await page.textContent(R + '.st-review')), 'no secret is on screen');
+  await page.click(setup + 'button:has-text("Send a test")'); await until(async () => /The connection opened the sheet/.test(await said()), 'the test result'); eq([hub[2].ping, hub[2].sheet], [true, SID]);
+  await client(TOKEN, 'POST', '/review/comment', { asset: A, version: await curOf(A), text: 'And a new photo', author: 'Morgan' }); await page.waitForTimeout(400); eq(slack.length, 0, 'nothing was posted to Slack');
   await shot(page, '4-connections', R + '.st-review'); await page.click(setup + 'button:has-text("Close")');
-  const guest = await fx.open({ viewport: { width: 1280, height: 900 }, key: 'guest-key-000001' }); await guest.waitForSelector(R + '.st-lib', { timeout: 20000 });
-  const gp = (await fx.handler.fetch(new Request(W + '/studio/project', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Axiom-Key': 'guest-key-000001' }, body: JSON.stringify({ ns: 'mca', campaign: 'hoof', title: 'Laura tries it', brief: { objective: 'o', message: 'm', channels: ['facebook'], deliverable: 'copy', campaignConfirmed: true } }) }), fx.env, { waitUntil() {} }).then(r => r.json())).id;
-  await fx.handler.fetch(new Request(W + '/studio/asset', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Axiom-Key': 'guest-key-000001' }, body: JSON.stringify({ project: gp, family: 'Set', channel: 'facebook', format: '1:1', title: 'Try post', copy: { caption: 'Trying.' }, mode: 'copy' }) }), fx.env, { waitUntil() {} });
-  await guest.reload(); await guest.waitForFunction(() => typeof go === 'function' && typeof studioInit === 'function'); await guest.evaluate(() => go('studio')); await guest.waitForSelector(R + '.st-lib tbody tr', { timeout: 20000 });
-  await openProject(guest, 'Laura tries it'); await guest.click(R + '.st-step:has(.st-step-l:text-matches("^(Review|Ship)"))'); await guest.waitForSelector(R + '.st-review .st-share-conn', { timeout: 20000 });
-  ok(/Slack on/.test(await guest.textContent(conn)), 'a tester sees that replies reach Slack'); eq(await guest.$(conn + 'button:has-text("Connections")'), null, 'and is not offered the connection');
-  await guest.ctxB.close();
 });
 
-await T.t('SB5 staff pair the shared sheet script once, then connect the client\'s sheet by its ordinary address; it says when it was written, opens, and is brought up to date in one press', async () => {
-  const conn = R + '.st-review .st-share-conn '; const setup = R + '.st-offer-box[aria-label="Connections"] '; const said = () => page.textContent(setup + '[role=status]').catch(() => '');
-  const hubIn = setup + 'input[aria-label="Sheet connection address"]'; const sheetIn = setup + 'input[aria-label="Google Sheet address"]';
-  await page.click(conn + 'button:has-text("Connections")'); await page.waitForSelector(setup);
-  ok(await page.isDisabled(sheetIn), 'a client\'s sheet waits for the sheet connection'); ok((await page.getAttribute(hubIn, 'type')) !== 'password', 'the sheet connection box is not a password box either'); ok(/once for every client/i.test(await page.textContent(setup)), 'and the box says the connection is set once');
-  await page.fill(hubIn, SHEET); await page.click(setup + 'button:has-text("Save")'); await until(async () => /script\.google\.com\/macros/.test(await said()), 'a sheet pasted as the connection is explained'); eq(hub.length, 0);
-  await page.fill(hubIn, HUB); await page.click(setup + 'button:has-text("Save")'); await until(async () => /Sheet connection on/.test(await page.textContent(setup)), 'the connection is paired');
-  eq(hub.length, 1); ok(hub[0].claim && hub[0].claim.length >= 40, 'the Studio made the key itself'); eq(await page.$(hubIn), null, 'the address is not left on screen, and is not asked for again');
-  ok(!(await page.isDisabled(sheetIn)), 'now a sheet can be connected');
-  await page.fill(sheetIn, HUB); await page.click(setup + 'button:has-text("Save")'); await until(async () => /docs\.google\.com\/spreadsheets/.test(await said()), 'the script pasted as a sheet is explained');
-  await page.fill(sheetIn, SHEET); await page.click(setup + 'button:has-text("Save")'); await until(async () => /Google Sheet on, nothing written yet/.test(await page.textContent(conn)), 'the sheet is connected');
-  eq([hub.length, hub[1].setup, hub[1].sheet], [2, true, SID], 'the sheet was laid out as it was connected'); ok(/MCA - Creative Studio review/.test(await page.textContent(R + '.st-review')), 'the sheet is named, so the right one is seen to be connected');
-  eq(await page.getAttribute(conn + 'a:has-text("Open the sheet")', 'href'), 'https://docs.google.com/spreadsheets/d/' + SID + '/edit', 'the sheet opens before anything is written');
-  ok(!new RegExp('SECRET|' + hub[0].claim).test(await page.textContent(R + '.st-review')), 'no secret is on screen');
-  await page.click(setup + 'button:has-text("Send a test")'); await until(async () => /Google Sheet: the connection opened the sheet/.test(await said()), 'the test result'); eq([hub.length, hub[2].ping, hub[2].sheet], [3, true, SID]);
-  await shot(page, '5a-sheet-connections', R + '.st-review'); await page.click(setup + 'button:has-text("Close")');
+await T.t('SB5 a connected sheet says when it was last written, opens, and is brought up to date in one press', async () => {
+  const conn = R + '.st-review .st-share-conn ';
   sheet.length = 0; await page.click(conn + 'button:has-text("Update the sheet now")');
-  await until(async () => /Google Sheet updated/.test(await page.textContent(conn)), 'the sheet was written'); eq(sheet.length, 1); eq(sheet[0].pieces.map(x => x.id), [A, B]);
+  await until(async () => /Google Sheet updated/.test(await page.textContent(conn)), 'the sheet was written'); eq(sheet.length, 1); eq(sheet[0].pieces.map(x => x.id), [A, B]); eq(sheet[0].sheet, SID);
   eq(await page.getAttribute(conn + 'a:has-text("Open the sheet")', 'href'), 'https://docs.google.com/spreadsheets/d/' + SID + '/edit#gid=7', 'then it opens at the project\'s tab'); await shot(page, '5-sheet-connected', R + '.st-review');
 });
 
@@ -186,6 +169,24 @@ await T.t('SB7 the client page says how many pieces wait for them, confirms what
   eq((await api('GET', '/studio/review?project=' + P)).review.length, before, 'nothing was sent from the preview');
   eq(await viewsOf(), seen, 'the preview was not counted as the client opening it');
   await cp.ctxB.close();
+});
+
+await T.t('SB8 p88: a tester link connects its campaign\'s sheet and nothing else', async () => {
+  const conn = R + '.st-review .st-share-conn '; const setup = R + '.st-offer-box[aria-label="Connections"] ';
+  const guest = await fx.open({ viewport: { width: 1280, height: 900 }, key: 'guest-key-000001' }); await guest.waitForSelector(R + '.st-lib', { timeout: 20000 });
+  const gfetch = (path, body) => fx.handler.fetch(new Request(W + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Axiom-Key': 'guest-key-000001' }, body: JSON.stringify(body) }), fx.env, { waitUntil() {} }).then(r => r.json());
+  const gp = (await gfetch('/studio/project', { ns: 'mca', campaign: 'hoof', title: 'Laura tries it', brief: { objective: 'o', message: 'm', channels: ['facebook'], deliverable: 'copy', campaignConfirmed: true } })).id;
+  await gfetch('/studio/asset', { project: gp, family: 'Set', channel: 'facebook', format: '1:1', title: 'Try post', copy: { caption: 'Trying.' }, mode: 'copy' });
+  await guest.reload(); await guest.waitForFunction(() => typeof go === 'function' && typeof studioInit === 'function'); await guest.evaluate(() => go('studio')); await guest.waitForSelector(R + '.st-lib tbody tr', { timeout: 20000 });
+  await openProject(guest, 'Laura tries it'); await guest.click(R + '.st-step:has(.st-step-l:text-matches("^(Review|Ship)"))'); await guest.waitForSelector(R + '.st-review .st-share-conn', { timeout: 20000 });
+  eq(await guest.$(conn + 'button:has-text("Connections")'), null, 'the staff box is not offered');
+  await guest.click(conn + 'button:has-text("Connect a sheet")'); await guest.waitForSelector(setup);
+  eq([await guest.$(setup + 'input[aria-label="Sheet connection address"]'), await guest.$(setup + 'input[aria-label="Client sheet address"]'), await guest.$(setup + 'button:has-text("Send a test")')], [null, null, null], 'only the campaign\'s sheet is offered');
+  const SID2 = 'SHEETID0000000000000000000000000000000000002'; const before = hub.length;
+  await guest.fill(setup + 'input[aria-label="Campaign sheet address"]', 'https://docs.google.com/spreadsheets/d/' + SID2 + '/edit'); await guest.click(setup + 'button:has-text("Save")');
+  await until(async () => /Saved\. The sheet is connected/.test(await guest.textContent(setup + '[role=status]').catch(() => '')), 'the tester connected it');
+  eq([hub.length - before, hub[hub.length - 1].sheet, hub[hub.length - 1].guard], [1, SID2, true]); await shot(guest, '8-tester-connects', R + '.st-review');
+  await guest.ctxB.close();
 });
 
 const res = T.done(); await fx.close(); process.exit(res && res.fail ? 1 : 0);

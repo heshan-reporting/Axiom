@@ -1,4 +1,4 @@
-/* Creative Studio -> Google Sheets (build studio-p84). Google Apps Script: ONE script for every client's review sheet.
+/* Creative Studio -> Google Sheets (build studio-p88). Google Apps Script: ONE script for every client's review sheet.
  *
  * The Studio posts a project here whenever a piece is shared with the client or the client replies on a review link. The
  * post names the client's spreadsheet; this script opens it and keeps three things in it:
@@ -8,6 +8,9 @@
  *                     artwork shown in the cell. Rows marked for the team (Status, Go-live date, Live post link, the
  *                     sign-off ticks) are never written, so what the team types there stays.
  *   Guide             how to read the sheet.
+ * p88: the script writes ONLY a blank sheet or a sheet it laid out (an Overview whose header ends "Studio reference" beside a
+ * "Project template" tab). Any other sheet - a live content calendar, anyone's working sheet - is refused untouched, and every
+ * answer after the sheet is opened carries guarded: true, so the Studio knows this check ran.
  * A blank sheet is laid out on its first write. The team may edit "Project template" (rename the sign-off rows, add rows
  * of their own): new projects follow it. A piece keeps its column and its Overview row (found by its Studio reference), and
  * a project keeps its tab even when the tab is renamed. What a client typed is always written as text, never as a formula.
@@ -46,17 +49,25 @@ function doPost(e) {
     if (b.ping && !b.sheet) return answer({ ok: true, hub: true });
     if (!b.sheet) return answer({ ok: false, error: 'not a Creative Studio write' });
     var ss; try { ss = SpreadsheetApp.openById(String(b.sheet)); } catch (err) { return answer({ ok: false, error: 'cannot open the sheet' }); }
-    if (b.ping) return answer({ ok: true, url: ss.getUrl(), title: ss.getName() });
+    if (b.ping) return answer({ ok: true, guarded: true, url: ss.getUrl(), title: ss.getName() });
+    if (!ours(ss)) return answer({ ok: false, guarded: true, error: 'not a studio sheet' });
     var sync = !b.setup;
     if (sync && (!b.project || !b.project.id || !b.layout || !b.pieces)) return answer({ ok: false, error: 'not a Creative Studio write' });
     var lock = LockService.getScriptLock(); lock.waitLock(20000);
     try {
       ensure(ss, b);
-      if (!sync) out = { ok: true, url: ss.getUrl(), title: ss.getName() };
-      else { dropExamples(ss, b); var sh = tabFor(ss, b); write(sh, b); overview(ss, b, sh); out = { ok: true, url: ss.getUrl() + '#gid=' + sh.getSheetId(), pieces: b.pieces.length }; }
+      if (!sync) out = { ok: true, guarded: true, url: ss.getUrl(), title: ss.getName() };
+      else { dropExamples(ss, b); var sh = tabFor(ss, b); write(sh, b); overview(ss, b, sh); out = { ok: true, guarded: true, url: ss.getUrl() + '#gid=' + sh.getSheetId(), pieces: b.pieces.length }; }
     } finally { lock.releaseLock(); }
   } catch (err2) { out = { ok: false, error: String((err2 && err2.message) || err2).slice(0, 200) }; }
   return answer(out);
+}
+/** p88: the Studio's own sheet (its Overview and Project template), or a blank one. Nothing else is ever written. */
+function ours(ss) {
+  var ov = ss.getSheetByName(OV), tp = ss.getSheetByName(TP);
+  if (ov && tp && String(ov.getRange(OV_TOP - 1, OV_REF).getValue()) === 'Studio reference') return true;
+  var all = ss.getSheets(); for (var i = 0; i < all.length; i++) if (all[i].getLastRow() > 0 || all[i].getLastColumn() > 0) return false;
+  return true;
 }
 function doGet() { return answer({ ok: true, what: 'Creative Studio sheet connection. The Studio writes here by POST.' }); }
 function answer(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
@@ -65,14 +76,14 @@ function answer(o) { return ContentService.createTextOutput(JSON.stringify(o)).s
 function okUrl(u) { return typeof u === 'string' && /^https:\/\/[^\s"<>\\]{4,1500}$/.test(u); }
 function text(s) { return SpreadsheetApp.newRichTextValue().setText(String(s == null ? '' : s).slice(0, 45000)).build(); }
 function link(label, url) { return okUrl(url) ? SpreadsheetApp.newRichTextValue().setText(label).setLinkUrl(url).build() : text(''); }
-function picture(range, url) { range.setFormula('=IMAGE("' + url + '")'); }
+function picture(range, url, mode) { range.setFormula('=IMAGE("' + url + '"' + (mode ? ',' + mode : '') + ')'); }
 function isExample(id) { return /^example-/.test(String(id || '')); }
 
 /** The three standing tabs, made only when missing: what the team changed in them is theirs. */
 function ensure(ss, b) {
   if (!ss.getSheetByName(OV)) buildOverview(ss, b);
   if (!ss.getSheetByName(TP) && b.layout) buildTemplate(ss, b);
-  if (!ss.getSheetByName(GD)) buildGuide(ss);
+  if (!ss.getSheetByName(GD)) buildGuide(ss, b);
   var first = ss.getSheetByName('Sheet1'); if (first && first.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(first);
 }
 /** The example the sheet was handed over with goes when the first real piece arrives. */
@@ -159,35 +170,55 @@ function overview(ss, b, tab) {
 function trim(sh, rows, cols) { var mr = sh.getMaxRows(), mc = sh.getMaxColumns(); if (mr > rows) sh.deleteRows(rows + 1, mr - rows); if (mc > cols) sh.deleteColumns(cols + 1, mc - cols); }
 function tone(kind, word, pair, ranges) { var r = SpreadsheetApp.newConditionalFormatRule(); r = kind === 'starts' ? r.whenTextStartsWith(word) : r.whenTextEqualTo(word); return r.setBackground(pair[0]).setFontColor(pair[1]).setBold(true).setRanges(ranges).build(); }
 function statusList() { return SpreadsheetApp.newDataValidation().requireValueInList(STATUS, true).setAllowInvalid(false).build(); }
-function banner(sh, cols, title, sub) {
-  sh.getRange(1, 1, 2, cols).setBackground(NAVY).setWrapStrategy(SpreadsheetApp.WrapStrategy.OVERFLOW);
-  sh.getRange(1, 1).setRichTextValue(text(title)).setFontSize(18).setFontWeight('bold').setFontColor('#ffffff').setVerticalAlignment('bottom');
-  sh.getRange(2, 1, 1, cols).setFontColor('#a7c4c6').setVerticalAlignment('top'); sh.getRange(2, 1).setRichTextValue(text(sub));
-  sh.setRowHeight(1, 46); sh.setRowHeight(2, 28); sh.setRowHeight(3, 10);
+/* p88: the look wears the client's brand (b.brand from the Studio: primary, accent, font, a signed https logo address). A white
+ * header with the logo, a thin bar of the brand colour, tinted tiles and section bands, and status chips. Nothing here is
+ * per-piece: it is built once per sheet and copied into every project tab with the template. */
+function hex2(c) { return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; }
+function mix(c, w, t) { var a = hex2(c), z = hex2(w), o = '#'; for (var i = 0; i < 3; i++) { var v = Math.round(a[i] + (z[i] - a[i]) * t).toString(16); o += v.length < 2 ? '0' + v : v; } return o; }
+function brandOf(b) {
+  var br = (b && b.brand) || {}, ok6 = function (v) { return typeof v === 'string' && /^#[0-9A-Fa-f]{6}$/.test(v); };
+  var p = ok6(br.primary) ? br.primary : TEAL;
+  return { p: p, dark: mix(p, '#000000', 0.35), tint: mix(p, '#ffffff', 0.92), soft: mix(p, '#ffffff', 0.78), acc: ok6(br.accent) ? br.accent : mix(p, '#000000', 0.2),
+    font: typeof br.font === 'string' && /^[A-Za-z ]{2,40}$/.test(br.font) ? br.font : FONT, logo: okUrl(br.logo) ? br.logo : '' };
+}
+/** The header: the logo (when there is one) in logoCol, the title and the line under it in col, then a bar of the brand colour. */
+function banner(sh, cols, title, sub, B, col, logoCol) {
+  sh.getRange(1, 1, 2, cols).setBackground('#ffffff').setWrapStrategy(SpreadsheetApp.WrapStrategy.OVERFLOW);
+  if (B.logo && logoCol) { sh.getRange(1, logoCol, 2, 1).merge(); picture(sh.getRange(1, logoCol), B.logo, 1); sh.getRange(1, logoCol).setHorizontalAlignment('left').setVerticalAlignment('middle'); }
+  sh.getRange(1, col).setRichTextValue(text(title)).setFontFamily(B.font).setFontSize(20).setFontWeight('bold').setFontColor(INK).setVerticalAlignment('bottom');
+  sh.getRange(2, col).setRichTextValue(text(sub)).setFontFamily(B.font).setFontSize(10).setFontColor(MUTE).setVerticalAlignment('top');
+  sh.getRange(3, 1, 1, cols).setBackground(B.p);
+  sh.setRowHeight(1, 40); sh.setRowHeight(2, 26); sh.setRowHeight(3, 4);
 }
 function buildOverview(ss, b) {
-  var sh = ss.insertSheet(OV, 0), n = OV_HEAD.length, last = OV_LAST, body = last - OV_TOP + 1; trim(sh, last, n);
-  sh.setHiddenGridlines(true); sh.setTabColor(TEAL);
-  sh.getRange(1, 1, last, n).setFontFamily(FONT).setFontSize(10).setFontColor(INK).setVerticalAlignment('middle').setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  banner(sh, n, b.client || 'Creative Studio review', 'Creative Studio review. Every piece shared with the client, and where each one stands.');
+  var B = brandOf(b), sh = ss.insertSheet(OV, 0), n = OV_HEAD.length, last = OV_LAST, body = last - OV_TOP + 1; trim(sh, last, n);
+  sh.setHiddenGridlines(true); sh.setTabColor(B.p);
+  sh.getRange(1, 1, last, n).setFontFamily(B.font).setFontSize(10).setFontColor(INK).setVerticalAlignment('middle').setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+  var name = b.campaign || b.client || 'Creative Studio review', who = b.campaign && b.client ? b.client + '  ·  ' : '';
+  if (B.logo) banner(sh, n, name, who + 'Creative review: every piece shared, and where each one stands', B, 3, 1);
+  else banner(sh, n, b.client || name, (b.campaign ? b.campaign + '  ·  ' : '') + 'Creative review: every piece shared, and where each one stands', B, 1, 0);
   // the counts: formulas over the rows below, so they follow whatever is there
-  var tiles = [[1, 'Pieces shared', '=COUNTA(Q' + OV_TOP + ':Q)'], [3, 'Awaiting client', '=COUNTIF(G' + OV_TOP + ':G,"Client")'], [4, 'Changes to make', '=COUNTIF(G' + OV_TOP + ':G,"Curious Minds")'], [6, 'Approved', '=COUNTIF(G' + OV_TOP + ':G,"No one")'], [7, 'Live', '=COUNTIF(M' + OV_TOP + ':M,"Live")'], [10, 'Last update from the Studio', '']];
+  var tiles = [[1, 'PIECES SHARED', '=COUNTA(Q' + OV_TOP + ':Q)'], [3, 'AWAITING CLIENT', '=COUNTIF(G' + OV_TOP + ':G,"Client")'], [4, 'CHANGES TO MAKE', '=COUNTIF(G' + OV_TOP + ':G,"Curious Minds")'], [6, 'APPROVED', '=COUNTIF(G' + OV_TOP + ':G,"No one")'], [7, 'LIVE', '=COUNTIF(M' + OV_TOP + ':M,"Live")'], [10, 'LAST UPDATE FROM THE STUDIO', '']];
   for (var i = 0; i < tiles.length; i++) {
-    var c = tiles[i][0]; sh.getRange(4, c, 2, 1).setBackground(PANEL).setBorder(null, true, null, null, null, null, TEAL, SpreadsheetApp.BorderStyle.SOLID_MEDIUM).setWrapStrategy(SpreadsheetApp.WrapStrategy.OVERFLOW);
-    sh.getRange(4, c).setValue(tiles[i][1]).setFontSize(9).setFontWeight('bold').setFontColor(MUTE).setVerticalAlignment('bottom');
-    var v = sh.getRange(5, c).setFontSize(20).setFontWeight('bold').setHorizontalAlignment('left'); if (tiles[i][2]) v.setFormula(tiles[i][2]); else v.setValue('Nothing written yet').setFontSize(11).setFontWeight('normal').setFontColor(SOFT);
+    var c = tiles[i][0]; sh.getRange(4, c, 2, 1).setBackground(B.tint).setBorder(null, true, null, null, null, null, B.p, SpreadsheetApp.BorderStyle.SOLID_THICK).setWrapStrategy(SpreadsheetApp.WrapStrategy.OVERFLOW);
+    sh.getRange(4, c).setValue(tiles[i][1]).setFontSize(8).setFontWeight('bold').setFontColor(MUTE).setVerticalAlignment('bottom');
+    var v = sh.getRange(5, c).setFontSize(22).setFontWeight('bold').setFontColor(B.dark).setHorizontalAlignment('left'); if (tiles[i][2]) v.setFormula(tiles[i][2]); else v.setValue('Nothing written yet').setFontSize(11).setFontWeight('normal').setFontColor(SOFT);
   }
-  sh.setRowHeight(4, 24); sh.setRowHeight(5, 42); sh.setRowHeight(6, 12); sh.setRowHeight(7, 34); sh.setRowHeights(OV_TOP, body, 76);
-  sh.getRange(7, 1, 1, n).setValues([OV_HEAD]).setBackground(NAVY).setFontColor('#ffffff').setFontWeight('bold');
-  sh.getRange(7, OV_STUDIO + 1, 1, 4).setBackground(TEAL); sh.getRange(7, OV_STUDIO + 1).setNote('Columns M to P are the team\'s. The Creative Studio never writes them.');
+  sh.setRowHeight(4, 26); sh.setRowHeight(5, 44); sh.setRowHeight(6, 14); sh.setRowHeight(7, 36); sh.setRowHeights(OV_TOP, body, 76);
+  sh.getRange(7, 1, 1, n).setValues([OV_HEAD]).setBackground(B.p).setFontColor('#ffffff').setFontWeight('bold').setFontSize(9);
+  sh.getRange(7, OV_STUDIO + 1, 1, 4).setBackground(B.acc); sh.getRange(7, OV_STUDIO + 1).setNote('Columns M to P are the team\'s. The Creative Studio never writes them.');
+  sh.getRange(7, OV_REF).setBackground(B.dark);
   for (var w = 0; w < n; w++) sh.setColumnWidth(w + 1, OV_WIDTH[w]);
+  try { sh.getRange(OV_TOP, 1, body, OV_STUDIO).applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY, false, false).setFirstRowColor('#ffffff').setSecondRowColor(B.tint); } catch (e0) {}
   sh.getRange(OV_TOP, 1, body, n).setBorder(null, null, true, null, null, true, LINE, SpreadsheetApp.BorderStyle.SOLID);
   sh.getRange(OV_TOP, OV_STUDIO + 1, body, 4).setBackground(TEAM);
+  sh.getRange(OV_TOP, 1, body, 1).setFontWeight('bold').setFontColor(B.dark).setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
   sh.getRange(OV_TOP, 2, body, 1).setHorizontalAlignment('center'); sh.getRange(7, 5, body + 1, 1).setHorizontalAlignment('center');
   sh.getRange(OV_TOP, 3, body, 1).setFontWeight('bold').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
-  sh.getRange(OV_TOP, 10, body, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP); sh.getRange(OV_TOP, 16, body, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+  sh.getRange(OV_TOP, 6, body, 2).setHorizontalAlignment('center');
+  sh.getRange(OV_TOP, 10, body, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP).setFontColor(SOFT); sh.getRange(OV_TOP, 16, body, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
   sh.getRange(OV_TOP, OV_REF, body, 1).setFontSize(8).setFontColor(MUTE);
-  sh.getRange(OV_TOP, 13, body, 1).setDataValidation(statusList());
+  sh.getRange(OV_TOP, 13, body, 1).setDataValidation(statusList()).setHorizontalAlignment('center');
   sh.getRange(OV_TOP, 14, body, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(false).build()).setNumberFormat('d mmm yyyy').setHorizontalAlignment('left');
   var dec = [sh.getRange(OV_TOP, 6, body, 2)], st = [sh.getRange(OV_TOP, 13, body, 1)];
   sh.setConditionalFormatRules([tone('is', 'Approved', GOOD, dec), tone('is', 'No one', GOOD, dec), tone('is', 'Changes requested', BAD, dec), tone('is', 'Curious Minds', BAD, dec), tone('is', 'Awaiting client', WAIT, dec), tone('is', 'Client', WAIT, dec),
@@ -197,18 +228,18 @@ function buildOverview(ss, b) {
   return sh;
 }
 function buildTemplate(ss, b) {
-  var cols = 13, count = 0; for (var s = 0; s < b.layout.length; s++) count += 1 + b.layout[s].rows.length;
+  var B = brandOf(b), cols = 13, count = 0; for (var s = 0; s < b.layout.length; s++) count += 1 + b.layout[s].rows.length;
   var sh = ss.insertSheet(TP, ss.getSheets().length), last = TAB_TOP + count - 1; trim(sh, last + 2, cols);
-  sh.setHiddenGridlines(true); sh.setTabColor('#94a3b8');
-  sh.getRange(1, 1, last + 2, cols).setFontFamily(FONT).setFontSize(10).setFontColor(INK).setVerticalAlignment('top').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
-  banner(sh, cols, 'Project', 'Campaign'); sh.getRange(1, 1).setFontSize(16);
-  sh.getRange(2, 2).setValue('White cells are written by the Creative Studio and refresh on every update. Tinted rows are the team\'s to fill.');
+  sh.setHiddenGridlines(true); sh.setTabColor(B.soft);
+  sh.getRange(1, 1, last + 2, cols).setFontFamily(B.font).setFontSize(10).setFontColor(INK).setVerticalAlignment('top').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+  banner(sh, cols, 'Project', 'Campaign', B, 1, 2); sh.getRange(1, 1).setFontSize(16);   // A1 and A2 take the project and campaign; the logo sits beside them
   sh.setColumnWidth(1, 250); sh.setColumnWidths(2, cols - 1, 330);
   var r = TAB_TOP, decisions = [], statuses = [], open = [];
   for (var i = 0; i < b.layout.length; i++) {
     var sec = b.layout[i];
-    sh.getRange(r, 1, 1, cols).setBackground(BAND).setFontColor(TEAL).setFontSize(9).setFontWeight('bold').setVerticalAlignment('middle').setWrapStrategy(SpreadsheetApp.WrapStrategy.OVERFLOW);
-    sh.getRange(r, 1).setValue(sec.t); sh.setRowHeight(r, 30); r++;
+    sh.getRange(r, 1, 1, cols).setBackground(B.tint).setFontColor(B.dark).setFontSize(8).setFontWeight('bold').setVerticalAlignment('middle').setWrapStrategy(SpreadsheetApp.WrapStrategy.OVERFLOW)
+      .setBorder(true, null, null, null, null, null, B.p, SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+    sh.getRange(r, 1).setValue(sec.t); sh.setRowHeight(r, 28); r++;
     for (var j = 0; j < sec.rows.length; j++, r++) {
       var x = sec.rows[j], k = x.k || 'text'; var cells = sh.getRange(r, 2, 1, cols - 1), first = sh.getRange(r, 2);
       sh.getRange(r, 1).setValue(x.l).setBackground(PANEL).setFontColor(SOFT).setFontWeight('bold');
@@ -219,10 +250,11 @@ function buildTemplate(ss, b) {
       if (k === 'status') { statuses.push(cells); first.setDataValidation(statusList()); }
       if (k === 'date') { first.setDataValidation(SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(false).build()); cells.setNumberFormat('d mmm yyyy').setHorizontalAlignment('left'); }
       if (k === 'check') first.setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+      if (k === 'link') cells.setFontColor(B.p);
       if (k === 'ref') sh.getRange(r, 1, 1, cols).setFontSize(8).setFontColor(MUTE);
     }
   }
-  sh.getRange(TAB_TOP + 1, 2, 1, cols - 1).setFontSize(11).setFontWeight('bold');   // the piece's name heads its column
+  sh.getRange(TAB_TOP + 1, 2, 1, cols - 1).setFontSize(12).setFontWeight('bold').setFontColor(B.dark);   // the piece's name heads its column
   sh.getRange(TAB_TOP, 1, count, cols).setBorder(null, null, true, true, true, true, LINE, SpreadsheetApp.BorderStyle.SOLID);
   var rules = []; if (decisions.length) rules.push(tone('starts', 'Approved', GOOD, decisions), tone('starts', 'Changes requested', BAD, decisions), tone('starts', 'Awaiting client', WAIT, decisions));
   if (statuses.length) rules.push(tone('is', 'Live', LIVE, statuses), tone('is', 'Scheduled', SOON, statuses), tone('is', 'Off', GONE, statuses), tone('is', 'Dropped', GONE, statuses));
@@ -230,8 +262,8 @@ function buildTemplate(ss, b) {
   try { sh.protect().setWarningOnly(true).setDescription('Written by the Creative Studio. Only the tinted rows are the team\'s to edit.').setUnprotectedRanges(open); } catch (e) {}
   return sh;
 }
-function buildGuide(ss) {
-  var sh = ss.insertSheet(GD, ss.getSheets().length); var rows = [
+function buildGuide(ss, b) {
+  var B = brandOf(b), sh = ss.insertSheet(GD, ss.getSheets().length); var rows = [
     ['Overview', 'One row for every piece shared with the client, across all projects. Filter or sort it with the arrows in the header row.'],
     ['Project tabs', 'One tab per project. Each piece is a column: read down it for the artwork, the copy, the client\'s decision, what they asked for and what changed.'],
     ['White cells', 'Written by the Creative Studio when a piece is shared and each time the client replies. Anything typed there is replaced on the next update.'],
@@ -243,11 +275,12 @@ function buildGuide(ss) {
     ['The artwork', 'The picture is the version the client is looking at now. "Open the artwork" opens it full size; "Open in the Creative Studio" opens the piece itself.'],
     ['Project template', 'New project tabs are copies of this tab. Rename the sign-off rows or add rows of your own there, and new projects follow.'],
     ['Where replies come from', 'The client answers on the review link the Studio sends. This sheet records those answers; it is not where the client replies.']];
-  trim(sh, rows.length + 3, 2); sh.setHiddenGridlines(true);
-  sh.getRange(1, 1, rows.length + 3, 2).setFontFamily(FONT).setFontSize(10).setFontColor(INK).setVerticalAlignment('middle').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
-  sh.getRange(1, 1, 1, 2).setBackground(NAVY).setWrapStrategy(SpreadsheetApp.WrapStrategy.OVERFLOW); sh.getRange(1, 1).setValue('How to read this sheet').setFontSize(16).setFontWeight('bold').setFontColor('#ffffff');
-  sh.getRange(3, 1, rows.length, 2).setValues(rows).setBorder(null, null, true, null, null, true, LINE, SpreadsheetApp.BorderStyle.SOLID); sh.getRange(3, 1, rows.length, 1).setFontWeight('bold');
-  sh.getRange(6, 1).setBackground(TEAM); sh.getRange(7, 1).setBackground(GOOD[0]).setFontColor(GOOD[1]); sh.getRange(8, 1).setBackground(BAD[0]).setFontColor(BAD[1]); sh.getRange(9, 1).setBackground(WAIT[0]).setFontColor(WAIT[1]);
-  sh.setColumnWidth(1, 220); sh.setColumnWidth(2, 640); sh.setRowHeight(1, 46); sh.setRowHeight(2, 10); sh.setRowHeights(3, rows.length, 44);
+  var top = 5; trim(sh, top + rows.length, 2); sh.setHiddenGridlines(true); sh.setTabColor(B.soft);
+  sh.getRange(1, 1, top + rows.length, 2).setFontFamily(B.font).setFontSize(10).setFontColor(INK).setVerticalAlignment('middle').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+  if (B.logo) banner(sh, 2, 'How to read this sheet', 'What each part of the sheet is, and whose cells are whose', B, 2, 1);
+  else banner(sh, 2, 'How to read this sheet', 'What each part of the sheet is, and whose cells are whose', B, 1, 0);
+  sh.getRange(top, 1, rows.length, 2).setValues(rows).setBorder(null, null, true, null, null, true, LINE, SpreadsheetApp.BorderStyle.SOLID); sh.getRange(top, 1, rows.length, 1).setFontWeight('bold').setFontColor(B.dark);
+  sh.getRange(top + 3, 1).setBackground(TEAM); sh.getRange(top + 4, 1).setBackground(GOOD[0]).setFontColor(GOOD[1]); sh.getRange(top + 5, 1).setBackground(BAD[0]).setFontColor(BAD[1]); sh.getRange(top + 6, 1).setBackground(WAIT[0]).setFontColor(WAIT[1]);
+  sh.setColumnWidth(1, 220); sh.setColumnWidth(2, 640); sh.setRowHeight(4, 14); sh.setRowHeights(top, rows.length, 44);
   return sh;
 }

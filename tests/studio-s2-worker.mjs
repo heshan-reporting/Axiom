@@ -29,7 +29,7 @@ w.answer(/api\.anthropic\.com\/v1\/messages/, async (u, init) => {
 });
 const call = (m, p, b, k) => w.call(m, p, b, k || 'full-key');
 // p84: the one shared sheet script, mocked: gs[] holds what it was asked to write
-const gs = []; w.answer(/script\.google\.com/, async (u, init) => { const b = JSON.parse(init.body); if (b.pieces) gs.push(b); return new Response(JSON.stringify(b.claim ? { ok: true, claimed: true } : { ok: true, url: 'https://docs.google.com/spreadsheets/d/x/edit', title: 'Review' }), { status: 200 }); });
+const gs = []; w.answer(/script\.google\.com/, async (u, init) => { const b = JSON.parse(init.body); if (b.pieces) gs.push(b); return new Response(JSON.stringify(b.claim ? { ok: true, claimed: true } : { ok: true, guarded: true, url: 'https://docs.google.com/spreadsheets/d/x/edit', title: 'Review' }), { status: 200 }); });
 const run = async job => { let j = job; for (let i = 0; i < 4 && (j.state === 'queued' || j.state === 'running'); i++) j = (await call('POST', '/studio/job/step', { id: j.id })).body.job; return j; };
 const get = async P => (await call('GET', '/studio/get?id=' + P)).body;
 const assetOf = async (P, A) => (await get(P)).assets.find(x => x.id === A);

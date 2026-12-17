@@ -5111,3 +5111,65 @@ cannot yet be approved is shown beside the button rather than only on hover. The
   whether the image model removes the words cleanly in one pass is unseen.
 - Not changed, waiting on the owner: one review sheet per campaign rather than per client, keeping client approvals out of Slack,
   and a company web address for review links.
+
+---
+
+## 79. A review sheet per campaign, only the Studio's own sheets, no Slack for clients, and a branded sheet (build `2026-12-17.studio-p88`, page `?v=r63`; 17 December 2026)
+
+From Laura's feedback of 17 December 2026 and Heshan's decisions the same day: one sheet per campaign (else the client's);
+a full tester link may connect its campaign's sheet; Slack hears nothing from a client; the review-link address stays as it
+is until CMM has a domain for it. His words on the sheets: "Make sure no changes will happen to current MCA content
+calendar. You can only read it and no edits.. Everything should happen inside the sheets we have created". He then asked
+for the sheet template itself to be improved, with MCA branding and a clean look.
+
+### 79.1 A sheet per campaign
+
+- The store `studio_sheets` keeps `"<client>/<campaign>"` beside `"<client>"`. A project writes to its campaign's sheet,
+  else to its client's (`stSheetHook(hooks, ns, campaign, env)`). Connections answers `sheetFor` (`campaign`|`client`),
+  `campaign` and `campaignName`; `POST /studio/connections` takes `campaign` (it must be in the brand kit).
+- Client review's box names the sheet ("The Hands Off Our Fuel campaign sheet", or the client's sheet with "has no sheet of
+  its own yet"); Connections reads "Set once per campaign" with a box for the campaign's sheet, and, for staff, the client's
+  sheet and the shared script.
+
+### 79.2 Only the Studio's own sheets
+
+- `ST_SHEETS_NEVER` names the live "MCA x VIC Election - Content Calendar" (`1ZzYVKt0...`); `STUDIO_SHEETS_NEVER` may add
+  more. Such a sheet is refused when connected (`sheet_off_limits`, the script is never asked) and passed over wherever it
+  is kept, so it is never written.
+- `tools/studio-sheet.gs` (p88) writes only a blank sheet or one it laid out (an Overview whose row 7 ends "Studio
+  reference" beside a "Project template" tab). Anything else is answered `not a studio sheet` and left untouched. Every
+  answer after the sheet opens carries `guarded: true`; the worker keeps a sheet only when the script says it checked
+  (`sheet_script_update` otherwise), so nothing new is connected until the script is updated. Checked read-only on 17 Dec:
+  the MCA review sheet has the Studio's layout (Q7 "Studio reference"); the HOOF review sheet is blank; the content
+  calendar has neither.
+
+### 79.3 Tester links connect a campaign's sheet
+
+A full tester link may `POST /studio/connections` with `ns`, `campaign` and `sheet` and nothing else; the client's sheet,
+the shared script and Slack stay a member of staff's. The page shows such a link "Connect a sheet" with the campaign box
+only (`canSheet`).
+
+### 79.4 Slack hears nothing from a client
+
+`stReviewTell` answers `off`; the connection test posts nothing; a new Slack address is refused (`slack_off`, 410); an
+address kept from before is not used. The Slack card and box are gone from Client review.
+
+### 79.5 The sheet in the client's brand
+
+Every set-up and write carries `brand` (`stSheetBrand`): the campaign's accent or the palette's primary, the secondary
+colour, a font Google Sheets has (else Inter) and a signed `GET /sheet/logo` address (a campaign's own mark when it has
+one, else the client's logo; the signature is the permission, like `/sheet/art`). The script builds a white header with the
+logo, the campaign as the title and the client under it, a bar of the brand colour, tinted tiles with the counts in the
+brand's dark shade, a brand-coloured header row (the team's columns in the accent), banded rows and tinted section bands.
+It is built once per sheet: MCA's existing sheet keeps its current look; a new or blank sheet gets this one. An
+approximate drawing (not Google) was shown to the owner.
+
+### 79.6 Evidence, and what is not done
+
+- New: `tests/studio-campaign-sheet-worker.mjs` (CS1-CS6), GS8-GS9 in `tests/studio-sheet-script-test.mjs`, SB4 and SB8 in
+  `tests/studio-share-browser.mjs`; CN2-CN4, CN7-CN8 rewritten for no Slack. Backend 135/135, browser 95/95 (studio-variations-browser
+  rerun alone: its port clashes in the parallel run), check 33/33.
+- Not done: nothing ran in real Google; the script must be updated once by the owner (paste the file, Deploy > Manage
+  deployments > edit > New version: the address stays the same) before any sheet can be connected; the review-link
+  address waits on a CMM domain.
+

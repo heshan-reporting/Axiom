@@ -172,5 +172,36 @@ await t('GS7: what a client typed is text, never a formula; a non-https address 
   const before = names(S1).length; eq(G.post({ v: 2, key: KEY, hello: 1 }).ok, false); eq(G.post({ v: 2, key: KEY, sheet: 'SS1', project: { id: 'x' } }).ok, false); eq(names(S1).length, before);
   eq(G.post(body('NOPE', 'p9', 'Nowhere', [piece('z1', 'Z')])), { ok: false, error: 'cannot open the sheet' });
 });
+await t('GS8: p88: the script writes only a blank sheet or one it laid out, and says it checked; a sheet with other work is left exactly as it was', async () => {
+  const CAL = G.mkBook('CAL', 'A content calendar'); const ph = CAL.getSheetByName('Sheet1'); ph.setName('Phase 1'); ph._.cells.set('1,1', { t: 'value', v: 'Date' }); ph._.cells.set('2,1', { t: 'value', v: '1 Dec' });
+  const ov2 = CAL.insertSheet('Overview'); ov2._.cells.set('1,1', { t: 'value', v: 'their own overview' });   // a tab named like ours is not enough
+  const snap = () => JSON.stringify(CAL._sheets.map(x => [x._.name, Array.from(x._.cells.entries())]));
+  const was = snap();
+  eq(G.post({ v: 2, key: KEY, sheet: 'CAL', setup: true, guard: true, client: 'MCA', layout: LAYOUT }), { ok: false, guarded: true, error: 'not a studio sheet' }, 'set-up refused');
+  eq(G.post(body('CAL', 'p1', 'Fuel tax review', [piece('a1', 'Myth post')])), { ok: false, guarded: true, error: 'not a studio sheet' }, 'a write refused too');
+  eq(snap(), was, 'not one cell or tab changed');
+  const NEW = G.mkBook('NEW', 'Hands Off Our Fuel - Creative Studio review');
+  const r = G.post({ v: 2, key: KEY, sheet: 'NEW', setup: true, guard: true, client: 'MCA', campaign: 'Hands Off Our Fuel', layout: LAYOUT }); eq([r.ok, r.guarded], [true, true], JSON.stringify(r)); eq(names(NEW), ['Overview', 'Project template', 'Guide']);
+  const again = G.post({ v: 2, key: KEY, sheet: 'SS1', setup: true, guard: true, client: 'MCA', layout: LAYOUT }); eq([again.ok, again.guarded], [true, true], 'a sheet the Studio laid out is the Studio\'s');
+  const w = G.post(body('SS1', 'p1', 'Fuel tax review', [piece('a1', 'Myth post')])); eq([w.ok, w.guarded], [true, true]);
+});
+await t('GS9: p88: a new sheet wears the client\'s brand: its logo in the header of the Overview, the template and the Guide, the campaign as the title; an address that is not https is never drawn', async () => {
+  const LOGO = 'https://worker.example/sheet/logo?n=mca&k=wordmark&c=hoof&v=abc&s=' + 'f'.repeat(32);
+  const BR = G.mkBook('BR', 'Hands Off Our Fuel - Creative Studio review');
+  const r = G.post({ v: 2, key: KEY, sheet: 'BR', setup: true, guard: true, client: 'Minerals Council of Australia', campaign: 'Hands Off Our Fuel', brand: { primary: '#123B5D', accent: '#C9A227', font: 'Montserrat', logo: LOGO }, layout: LAYOUT });
+  eq(r.ok, true, JSON.stringify(r)); eq(names(BR), ['Overview', 'Project template', 'Guide']);
+  const o = BR.getSheetByName('Overview'), tp = BR.getSheetByName('Project template'), gd = BR.getSheetByName('Guide');
+  eq(cell(o, 1, 1), { t: 'formula', v: '=IMAGE("' + LOGO + '",1)' }, 'the logo heads the Overview');
+  eq(at(o, 1, 3), 'Hands Off Our Fuel', 'the campaign is the title'); ok(/Minerals Council of Australia/.test(at(o, 2, 3)), 'the client under it: ' + at(o, 2, 3));
+  eq(at(o, 7, 17), 'Studio reference', 'the header row is where the script looks for it');
+  eq(cell(tp, 1, 2), { t: 'formula', v: '=IMAGE("' + LOGO + '",1)' }, 'the template carries the logo, so every project tab does');
+  eq(at(tp, 1, 1), 'Project', 'and keeps its title cell for the project\'s name');
+  eq(cell(gd, 1, 1), { t: 'formula', v: '=IMAGE("' + LOGO + '",1)' }); eq(at(gd, 1, 2), 'How to read this sheet');
+  G.post(body('BR', 'p1', 'Fuel tax review', [piece('a1', 'Myth post')], { brand: { logo: LOGO } })); const tab = BR.getSheetByName('Fuel tax review');
+  eq(cell(tab, 1, 2).v, '=IMAGE("' + LOGO + '",1)', 'a project tab made from the template has the logo'); eq(at(tab, 1, 1), 'Minerals Council of Australia: Fuel tax review');
+  const BAD = G.mkBook('BAD', 'x'); G.post({ v: 2, key: KEY, sheet: 'BAD', setup: true, guard: true, client: 'MCA', brand: { primary: 'red;', logo: 'http://evil.example/x.png' }, layout: LAYOUT });
+  const bo = BAD.getSheetByName('Overview'); eq(at(bo, 1, 1), 'MCA', 'no logo drawn from an address that is not https: the client\'s name instead');
+  ok(!JSON.stringify(Array.from(bo._.cells.values())).includes('evil.example'), 'the address is nowhere in the sheet');
+});
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
