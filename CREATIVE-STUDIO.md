@@ -5173,3 +5173,18 @@ approximate drawing (not Google) was shown to the owner.
   deployments > edit > New version: the address stays the same) before any sheet can be connected; the review-link
   address waits on a CMM domain.
 
+### 79.7 First real sheet, and Google's "Allow access" (page `?v=r64`, sheet script `studio-p88.1`; 18 December 2026)
+
+- Live on 18 December 2026: the p88 sheet script was deployed as Version 2 of the same web app, and the blank "Hands Off
+  Our Fuel - Creative Studio review" sheet was connected to client `hoof`, campaign `hoof`. The layout came out as
+  designed (Overview, locked Project template, Guide; frozen header and first columns; tiles; banded rows). HOOF's
+  brand kit has no palette or fonts yet, so the sheet wears the Studio's teal and Inter.
+- Found: every `IMAGE()` cell (the logo, and later the artwork) shows `#REF!` until someone opens the sheet in a desktop
+  browser and clicks Google's "Allow access" once for that spreadsheet. Nothing can do this for them: it is Google's
+  per-sheet consent.
+- So the page now says it when a sheet is connected ("Open it once in Google Sheets and click "Allow access" in the
+  yellow bar, so the logo and the artwork pictures show."), and the Guide tab of a newly laid-out sheet has a row
+  "Pictures show #REF!" saying the same. Sheets laid out before this keep their Guide as it is.
+- Tests: GS10 in `tests/studio-sheet-script-test.mjs`; SB8 in `tests/studio-share-browser.mjs` checks the connect
+  message (both seen failing before the change). The worker is unchanged (still p88).
+

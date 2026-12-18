@@ -185,6 +185,7 @@ await T.t('SB8 p88: a tester link connects its campaign\'s sheet and nothing els
   const SID2 = 'SHEETID0000000000000000000000000000000000002'; const before = hub.length;
   await guest.fill(setup + 'input[aria-label="Campaign sheet address"]', 'https://docs.google.com/spreadsheets/d/' + SID2 + '/edit'); await guest.click(setup + 'button:has-text("Save")');
   await until(async () => /Saved\. The sheet is connected/.test(await guest.textContent(setup + '[role=status]').catch(() => '')), 'the tester connected it');
+  ok(/Allow access/.test(await guest.textContent(setup + '[role=status]')), 'the connect message tells them about Google\'s one-time Allow access');
   eq([hub.length - before, hub[hub.length - 1].sheet, hub[hub.length - 1].guard], [1, SID2, true]); await shot(guest, '8-tester-connects', R + '.st-review');
   await guest.ctxB.close();
 });

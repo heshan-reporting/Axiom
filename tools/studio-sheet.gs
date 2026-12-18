@@ -1,4 +1,4 @@
-/* Creative Studio -> Google Sheets (build studio-p88). Google Apps Script: ONE script for every client's review sheet.
+/* Creative Studio -> Google Sheets (build studio-p88.1). Google Apps Script: ONE script for every client's review sheet.
  *
  * The Studio posts a project here whenever a piece is shared with the client or the client replies on a review link. The
  * post names the client's spreadsheet; this script opens it and keeps three things in it:
@@ -274,7 +274,8 @@ function buildGuide(ss, b) {
     ['Waiting on', 'Who has the next move: the client, Curious Minds, or no one once the version shown is approved.'],
     ['The artwork', 'The picture is the version the client is looking at now. "Open the artwork" opens it full size; "Open in the Creative Studio" opens the piece itself.'],
     ['Project template', 'New project tabs are copies of this tab. Rename the sign-off rows or add rows of your own there, and new projects follow.'],
-    ['Where replies come from', 'The client answers on the review link the Studio sends. This sheet records those answers; it is not where the client replies.']];
+    ['Where replies come from', 'The client answers on the review link the Studio sends. This sheet records those answers; it is not where the client replies.'],
+    ['Pictures show #REF!', 'Google asks once per sheet before it shows pictures from outside addresses. Open the sheet in a desktop browser and click "Allow access" in the yellow bar (or on the cell): the logo and the artwork then appear.']];
   var top = 5; trim(sh, top + rows.length, 2); sh.setHiddenGridlines(true); sh.setTabColor(B.soft);
   sh.getRange(1, 1, top + rows.length, 2).setFontFamily(B.font).setFontSize(10).setFontColor(INK).setVerticalAlignment('middle').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
   if (B.logo) banner(sh, 2, 'How to read this sheet', 'What each part of the sheet is, and whose cells are whose', B, 2, 1);

@@ -203,5 +203,12 @@ await t('GS9: p88: a new sheet wears the client\'s brand: its logo in the header
   const bo = BAD.getSheetByName('Overview'); eq(at(bo, 1, 1), 'MCA', 'no logo drawn from an address that is not https: the client\'s name instead');
   ok(!JSON.stringify(Array.from(bo._.cells.values())).includes('evil.example'), 'the address is nowhere in the sheet');
 });
+await t('GS10: the Guide tells the team about Google\'s one-time "Allow access", so the logo and the artwork pictures show', async () => {
+  const AA = G.mkBook('AA', 'Allow access check'); eq(G.post({ v: 2, key: KEY, sheet: 'AA', setup: true, guard: true, client: 'MCA', layout: LAYOUT }).ok, true);
+  const gd = AA.getSheetByName('Guide'); const rows = []; for (let r = 1; r <= 40; r++) rows.push([at(gd, r, 1), at(gd, r, 2)]);
+  const row = rows.find(x => /Allow access/.test(x[1] || ''));
+  ok(row, 'a Guide row names Allow access: ' + JSON.stringify(rows.filter(x => x[0])));
+  ok(/once/i.test(row[1]) && /desktop/i.test(row[1]) && /#REF!/.test(row[0] + row[1]), 'it says once, in a desktop browser, and what the cell shows until then: ' + JSON.stringify(row));
+});
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
