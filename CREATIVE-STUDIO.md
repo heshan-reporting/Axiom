@@ -5188,3 +5188,128 @@ approximate drawing (not Google) was shown to the owner.
 - Tests: GS10 in `tests/studio-sheet-script-test.mjs`; SB8 in `tests/studio-share-browser.mjs` checks the connect
   message (both seen failing before the change). The worker is unchanged (still p88).
 
+
+## 80. Speed: room for the answer, pictures and reviews together, fast mode as a switch (build `2026-12-23.studio-p89`, page `?v=r65`; 23 December 2026)
+
+Heshan asked on 23 December 2026 for the Studio to be faster, with known bugs fixed, as the first of four pieces of work
+(speed and bugs; the MCA creative engine; starting from anywhere; analysis and the Creative Partner). He chose "fix the
+waste, fast mode as a switch". Design: `design/specs/2026-12-23-studio-speed-design.md`; plan:
+`design/plans/2026-12-23-studio-speed.md`. No prompt, model or effort changed: what the model is asked is the same.
+
+### 80.1 What was measured (read-only, the last 14 MCA projects, 23 December 2026)
+
+| Step | Typical time | Tokens written | Note |
+|---|---|---|---|
+| Opening read (`analyse`) | 190 s for the run that counts | 21,000 (12,000 to 28,000) | 11 of 13 were cut off at 16,000 first and run again |
+| Directions (`direct`) | 68 s | 6,600 (up to 9,000) | 2 of 18 cut off first |
+| Copy and layout (`copy`) | 57 s | 6,000 (up to 12,500) | none cut off |
+| Picture (`render`) | 30 s | | one at a time |
+| Review (`inspect`) | 20 to 26 s | 2,000 | one at a time |
+
+The opening read asked for 16,000 tokens at high effort; thinking and a 32,000-character answer need about 21,000. The
+first answer was cut off, thrown away, and the whole call asked again with 32,000: about 145 s and 16,000 billed tokens
+lost each time, and only the second run's time was recorded (`/studio/status` showed 284 s for the step).
+
+### 80.2 Room for the answer
+
+`stRoom(effort, asked)`: the floors are low 8,000, medium 20,000, high 40,000, max 64,000 (were 4,000, 8,000, 16,000,
+32,000). Only tokens written are billed. A cut-off answer is still asked for once more with double, never above
+`ST_ROOM_MAX` (64,000); a call already at 64,000 that is cut off fails at once (the same room again proves nothing).
+`stCapMs` keeps the longest one request may run at 1,280 s, as before.
+
+### 80.3 Every attempt on the record
+
+A call's record keeps `attempts` (room, seconds, tokens written, how it ended, speed), `ms` for the last and `totalMs`
+for all. The list of model calls behind a version says "ran twice: the first was cut off at 40,000 tokens after 145 s".
+
+### 80.4 Fast mode, off until the owner turns it on
+
+- `STUDIO_FAST` in `wrangler.toml` `[vars]` names the steps: `"analyse"`, `"analyse,direct,copy"`, `"all"`; empty or
+  absent is off. It is read loosely (spaces, case, unknown names ignored). Then deploy the worker as usual.
+- Asked only for a job's call on the creative model, and only for models in `ST_FAST_MODELS` (`claude-opus-5-5` today).
+  The request gains `speed: "fast"` and nothing else.
+- A fast request the API refuses (429, 529, or a 4xx that names the speed) is sent again at normal speed inside the same
+  call: one counted call, no failed attempt of the job, a line in the job's log, and its own entry in `attempts`
+  (`fast_refused`). A 400 that is not about speed is handled exactly as before.
+- Fast output costs double per token (Opus 5.5: $8 / $40 per million against $4 / $20). The Studio records calls and
+  tokens, never money, so fast use is counted apart: `studio_fast_usage` (calls, tokens in and out, refusals, per day),
+  shown with the steps in `GET /studio/status` under `budget.fast`. The page marks a fast call "fast".
+  The day's ordinary call and token counts include the fast ones: `budget.fast` is a part of the total, not an addition.
+- Not verified: that this account has fast mode enabled. If it does not, every fast request is refused and runs at
+  normal speed, and `budget.fast.today.refused` counts them.
+- Known limit: a fast call that fails after its stream began (an overload event mid-answer) fails that attempt as any
+  overload does; the job's retry asks again.
+
+### 80.5 Pictures and reviews together
+
+The page's queue (`pump`) runs `render` and `inspect` jobs side by side, never two for the same piece; every other queued
+step runs alone and in order, as before. A review's export is still composed just before that review. One job failing
+does not stop the others; leaving the project starts nothing new. The half-hourly tick in the worker is unchanged (one at
+a time).
+
+There is room for four (`PUMP_MAX`), and a larger picture takes more of it (`pumpWeight`): a review or a 1K picture one
+place, a 2K picture two, a 4K picture all four. So four reviews or 1K pictures, two 2K pictures, or one 4K picture at a
+time; a job is never overtaken by a lighter one behind it. The design said four whatever the size. The review of the
+build pointed out that the worker holds a picture several times over while it lands, inside the 128 MB it has for
+everything in flight, and that nothing was measured; a step that dies there can lose a picture already paid for. 2K is
+the default size, so it starts at two. Raise it only with numbers from live.
+
+A job's own read of the project after its step is always a real one. The 1.5 s snapshot of S32 (`jobFresh`) was safe
+when jobs ended one at a time; with two ending close together the later one was handed the earlier one's view, without
+its new version or the review it had queued, and that review started a round late (or waited for the tick).
+
+### 80.6 A brief's files read together
+
+`stAnalyseStage` reads unread files through `stPool`. Each reading writes only its own source's row, so this is safe;
+paragraphs (P1..Pn) and the pictures shown to the reading keep the order of the sources. A failure reports the earliest
+failed file. How many are read together follows their sizes (`stReadLanes`): as many as keep the files in flight within
+8 MB (`ST_READ_TOGETHER`), four at most, so small screenshots go four at a time, 3 MB files two at a time and a 5 MB
+file alone; a size storage will not give counts as large. Only the three pictures the reading is shown are kept in
+memory. The four client-context loads (entity register, kit, compiled context, matched knowledge) start together.
+
+### 80.7 Two bugs
+
+- At 1180 px or less the right-hand panel is a drawer on every view past the early steps, not only on the canvas: the
+  edge tab reads "Creative Partner" off the canvas, brings the Partner back when it was switched off, and the open
+  drawer has a close button. Before, the Partner was off the screen with no way to open it.
+- A suggestion's Scope line names selected layers as the person sees them ("selected: headline"), never an internal id.
+
+### 80.8 Evidence, and what is not done
+
+- New: `tests/studio-speed-worker.mjs` (21: room, attempts, fast mode, the pool, files together and by size, context
+  loads) and `tests/studio-speed-browser.mjs` (17: the record on the page, the queue, the narrow-window Partner, layer
+  names). Each was seen failing before its change, except guards that describe behaviour kept: one refused picture does
+  not stop the others; no drawer button on a wide window; a step told to wait for another waits; four picture steps
+  answered at once by the worker leave each piece its own version and review; leaving the project starts nothing new
+  (this one was checked by removing the line it guards and seeing it fail). The queue tests fail when `PUMP_MAX` is 1.
+- `tests/studio-p22-worker.mjs`: the doubled-room assertion follows the new floor and ceiling. Test hooks added to the
+  fixtures, all off unless a suite sets them: `geminiFail`, `geminiMs`, `fastRefuse`, `claudeCut`, and `head` on the
+  storage mock.
+- The page does not need the new worker (`PAGE_NEEDS_BUILD` stays 88): either can go live first.
+- Not done, by decision: splitting the opening read, prompt caching, lower effort or another model, the worker's tick.
+  They belong to the analysis and Creative Partner work.
+- Not measured live yet. After release, the read-only timing is run again: opening reads cut off first time (was 11 of
+  13, expected 0), the opening read's typical time in `/studio/status` (was 284 s, expected about 190 s), and pictures
+  plus reviews for one four-channel project at 2K (was about 3.5 minutes, expected about 1.5; about 1 at 1K).
+
+### 80.9 The review of the build, and what was left
+
+One fresh reviewer read the whole change before it was committed. Nothing critical. Fixed in one pass, each with a test
+seen failing first: the snapshot race in the queue (80.5), large files read together and every picture kept (80.6), and
+the tests the plan's review list asked for (one refused picture with reviews on; leaving the project; a step that waits).
+Its warning about four pictures landing in one worker at once became the room-by-size rule (80.5).
+
+Left for later, none of them changing what a person gets today:
+
+- "Never two jobs for one piece" holds inside one run of the queue; a second run started by another action (deciding a
+  proposal, say) does not know what the first has in flight. This was so before p89.
+- A fast answer that fails after its stream began is not counted in `studio_fast_usage`.
+- `stBudget` asks for the fast counts on every model call, switch on or off (one `CREATE TABLE IF NOT EXISTS` and one
+  read each time).
+- Fast is chosen by model id, not role: if `EXTRACT_MODEL` were set to the creative model, file readings would go fast too.
+- An ordinary 429 while fast is asked is counted as a fast refusal and costs one extra request.
+- With the Partner switched off, the drawer button's `aria-controls` names a panel that is not on the page; at 700 px or
+  less the button is a bar at the foot of the window and was not looked at off the canvas.
+- In a round, steps that run alone go before pictures and reviews whatever their order; two failures at once show one
+  notice; a log line of the opening read can come before its phase line; a context load that fails leaves the others to
+  finish in the background.

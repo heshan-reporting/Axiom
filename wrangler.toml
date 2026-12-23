@@ -88,6 +88,12 @@ id = "PASTE_EXISTING_NAMESPACE_ID"
 #   STUDIO_EFFORT     (plain text var, optional: low, medium, high or max - the
 #                      effort level sent to the 5.x models; default medium for
 #                      judgment, low for extraction)
+#   STUDIO_FAST       (plain text var, optional: the Studio steps whose calls ask
+#                      for fast output, e.g. "analyse", "analyse,direct,copy" or
+#                      "all"; empty or absent = off. Fast output is billed at
+#                      double the price per token, has its own rate limit, and a
+#                      refused fast request runs at normal speed. GET
+#                      /studio/status shows the steps and the day's fast usage)
 #   STUDIO_DAILY_CALLS (plain text var, optional: Claude calls a day the Studio
 #                      may spend across every client, default 200; a stage that
 #                      would exceed it fails with the reason and is not retried)

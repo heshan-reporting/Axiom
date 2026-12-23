@@ -14384,7 +14384,7 @@ async function briefCron(env) {
 // ==============================================================================
 // S20: a locked layer may change only these without an explicit unlock: its name in the layers list (what the artwork shows is not touched)
 const ST_LOCK_FREE = ['name', 'renamed', 'locked'];
-const AXIOM_BUILD = '2026-12-17.studio-p88';
+const AXIOM_BUILD = '2026-12-23.studio-p89';
 // the source revision this module was uploaded from: tools/deploy-worker.sh writes the git revision here in the copy it uploads
 // (the file in the repository always says 'dev'). Reported on the key-gated status routes only.
 const AXIOM_REV = 'dev';
@@ -15121,7 +15121,7 @@ async function stDispatchOpen(env, job, attempt, kind, info) {
   const row = await env.MIND_DB.prepare('SELECT ' + col + ' AS n FROM studio_jobs WHERE id=?').bind(job.id).first(); const n = Number(row && row.n) || 0;
   const id = stId('d');
   try { await env.MIND_DB.prepare('INSERT INTO studio_dispatch(id,job,project,kind,model,attempt,n,retry,fallback,at,ended,outcome,ms,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, job.id, job.project, kind, stStr(info.model, 60), attempt, n, info.retry ? 1 : 0, info.fallback ? 1 : 0, now, null, 'sent', 0, '').run(); } catch (e) {}
-  return { id, kind, n, cap, at: now, scope: kind === 'image' ? 'studio_image' : 'studio', allowance: alId || undefined };
+  return { id, kind, n, cap, at: now, scope: kind === 'image' ? 'studio_image' : 'studio', allowance: alId || undefined, stage: job.stage };   // p89: the step, for the fast-mode switch
 }
 /** Record how one request ended. Images settle their own ledger here; text settles in stClaude, as before. */
 async function stDispatchSettle(env, ticket, outcome, extra) {
@@ -15582,12 +15582,52 @@ const ST_FORMATS = { '1:1': { w: 1080, h: 1080, label: 'Square 1:1' }, '4:5': { 
 const ST_HEADLINE_FIT = { '1:1': 64, '4:5': 56, '9:16': 44, '16:9': 60, '1.91:1': 56, '6:5': 58 };
 const ST_TEMPLATES = { teal: { name: 'teal fact panel', fill: '#0E6A6E' }, gold: { name: 'gold panel', fill: '#B8901E' }, plain: { name: 'plain photographic', fill: 'rgba(10,14,22,0.58)' }, kit: { name: 'client palette', fill: '' } };
 function stModel(env, role) { return role === 'extract' ? (env.EXTRACT_MODEL || ST_MODEL_EXTRACT) : (env.CREATIVE_MODEL || ST_MODEL_CREATIVE); }
+// p89: room for the answer. Adaptive thinking is paid out of max_tokens, and only tokens actually written are billed, so a
+// larger limit costs nothing unless it is used. Measured on 23 December 2026 (the last 14 MCA projects): the opening read
+// writes 12,000 to 28,000 tokens with its thinking, and at the old high floor of 16,000 it was cut off and run again in 11
+// of 13 projects - about 145 s and 16,000 billed tokens thrown away each time. The floors now leave room the first time;
+// the ask-again stays as the backstop, and no call is given more than ST_ROOM_MAX.
+const ST_ROOM = { low: 8000, medium: 20000, high: 40000, max: 64000 };
+const ST_ROOM_MAX = 64000;
+function stRoom(effort, asked) { return Math.max(Number(asked) || 0, ST_ROOM[effort] || ST_ROOM.medium); }
+// the longest one request may run: the larger room does not lengthen it past what the ask-again had before p89 (1,280 s)
+function stCapMs(env, maxTok, timeoutMs) { const fixed = Number(env && env.STUDIO_STREAM_MAX_MS); if (fixed) return fixed; return Math.max(600000, Math.min(1280000, (Number(maxTok) || 8000) * 40), Number(timeoutMs) || 0); }
+// p89: fast mode, as a switch the owner turns on. STUDIO_FAST names the job steps whose creative-model calls ask the API for
+// its faster output ("analyse", "analyse,direct,copy", "all"); empty or absent is off. Only models in ST_FAST_MODELS are asked
+// (fast mode exists for them on the Claude API today), only calls made by a job, and the request changes in one field:
+// speed "fast". A fast request the API refuses (its own rate limit, no capacity, not enabled) is sent again at normal speed
+// inside the same call. Fast output is billed at a higher price per token, so its use is counted apart (stFastUsage).
+const ST_FAST_MODELS = ['claude-opus-5-5'];
+function stFastSteps(env) {
+  const raw = env && typeof env.STUDIO_FAST === 'string' ? env.STUDIO_FAST : ''; const out = [];
+  raw.split(',').forEach(x => { const s = x.trim().toLowerCase(); if (s && (s === 'all' || ST_STAGES.indexOf(s) >= 0) && out.indexOf(s) < 0) out.push(s); });
+  return out;
+}
+function stFastWanted(env, model, stage) {
+  if (!stage || ST_FAST_MODELS.indexOf(String(model || '')) < 0) return false;
+  const steps = stFastSteps(env); return steps.indexOf('all') >= 0 || steps.indexOf(String(stage)) >= 0;
+}
+// a refusal of the fast request itself: the fast rate limit (429), no capacity (529), or a 4xx that names the speed
+function stFastRefusal(status, message) { return status === 429 || status === 529 || (status >= 400 && status < 500 && /\bspeed\b|\bfast\b/i.test(String(message || ''))); }
+async function stFastLedger(env) { await env.MIND_DB.prepare('CREATE TABLE IF NOT EXISTS studio_fast_usage(day TEXT PRIMARY KEY, calls INTEGER DEFAULT 0, in_tok INTEGER DEFAULT 0, out_tok INTEGER DEFAULT 0, refused INTEGER DEFAULT 0, updated INTEGER)').run(); }
+// counting never fails a call: a ledger that cannot be written is logged and passed over
+async function stFastCount(env, add) {
+  try {
+    await stFastLedger(env); const day = auDayKey(); add = add || {};
+    await env.MIND_DB.prepare('INSERT OR IGNORE INTO studio_fast_usage(day, calls, in_tok, out_tok, refused, updated) VALUES(?,0,0,0,0,?)').bind(day, Date.now()).run();
+    await env.MIND_DB.prepare('UPDATE studio_fast_usage SET calls=calls+?, in_tok=in_tok+?, out_tok=out_tok+?, refused=refused+?, updated=? WHERE day=?').bind(Number(add.calls) || 0, Number(add.in) || 0, Number(add.out) || 0, Number(add.refused) || 0, Date.now(), day).run();
+  } catch (e) { console.log('studio fast usage not counted: ' + String((e && e.message) || e).slice(0, 120)); }
+}
+async function stFastUsage(env) {
+  let r = null; try { await stFastLedger(env); r = await env.MIND_DB.prepare('SELECT calls, in_tok, out_tok, refused FROM studio_fast_usage WHERE day=?').bind(auDayKey()).first(); } catch (e) { r = null; }
+  return { steps: stFastSteps(env), models: ST_FAST_MODELS.slice(), today: { calls: Number(r && r.calls) || 0, in: Number(r && r.in_tok) || 0, out: Number(r && r.out_tok) || 0, refused: Number(r && r.refused) || 0 } };
+}
 async function stBudget(env) {
   const u = await aiUsage(env, 'studio'); const im = await aiUsage(env, 'studio_image');
   const text = { used: u.reserved, cap: u.cap, left: u.left, confirmed: u.confirmed, failed: u.failed, unknown: u.unknown, retries: u.retries, inFlight: u.inFlight, tokens: { in: u.in_tok, out: u.out_tok } };
   const image = { requests: im.reserved, cap: im.cap, left: im.left, confirmed: im.confirmed, failed: im.failed, unknown: im.unknown, retries: im.retries, fallbacks: im.fallbacks, inFlight: im.inFlight, tokens: { in: im.in_tok, out: im.out_tok } };
   // the text figures stay at the top level as before (the app and the tools read them there)
-  return Object.assign({ day: u.day }, text, { text, image, policy: stPolicy(env), accounting: 'every request is reserved before it is sent (retries and fallbacks included) and settled as confirmed, failed or unknown (sent, no answer: it may have been processed and billed); text calls and image requests are separate ledgers', models: { creative: stModel(env, 'creative'), extract: stModel(env, 'extract'), image: stImagePolicy(env).chain } });
+  return Object.assign({ day: u.day }, text, { text, image, fast: await stFastUsage(env), policy: stPolicy(env), accounting: 'every request is reserved before it is sent (retries and fallbacks included) and settled as confirmed, failed or unknown (sent, no answer: it may have been processed and billed); text calls and image requests are separate ledgers', models: { creative: stModel(env, 'creative'), extract: stModel(env, 'extract'), image: stImagePolicy(env).chain } });
 }
 function stIsV5(model) { return /(opus|sonnet|fable|haiku)-5(-|$)/i.test(String(model || '')); }
 // -- S22: the model's answer as a stream -------------------------------------------------------------------------------
@@ -15742,12 +15782,11 @@ async function stClaude(env, o) {
   // a floor by effort (only tokens actually produced are billed; a higher cap costs nothing unless it is used). The reasoning
   // is asked for as a summary (display: visibility only, billed the same): it streams while the model thinks, so a long
   // thinking period shows movement instead of a silent pause
-  const floor = { low: 4000, medium: 8000, high: 16000, max: 32000 }[effort];
-  const rich = stIsV5(model) ? Object.assign({}, base, { max_tokens: Math.max(base.max_tokens, floor), thinking: { type: 'adaptive', display: 'summarized' }, output_config: { effort } }) : base;
+  const rich = stIsV5(model) ? Object.assign({}, base, { max_tokens: stRoom(effort, base.max_tokens), thinking: { type: 'adaptive', display: 'summarized' }, output_config: { effort } }) : base;
   const idleMs = Math.max(20, Number(env.STUDIO_STREAM_IDLE_MS) || ST_STREAM_IDLE_MS);
   const beatMs = Math.max(20, Number(env.STUDIO_LEASE_BEAT_MS) || ST_LEASE_BEAT_MS);
-  let attempts = 0;
-  const once = async (body) => {
+  let attempts = 0, sentNow = false, askedNow = 'standard', refusedNow = null;
+  const onceRaw = async (body) => {
     // a renewal that finds the job cancelled or taken over sends nothing (and spends nothing)
     if (o.log && o.log.lease) { const mine = await o.log.lease(ST_LEASE_MS); if (mine === false && o.log.fence) await o.log.fence(); }
     // S24: a job's call passes the job's gate (ownership, the job's cap, the project's allowance, the day's budget) and is recorded
@@ -15768,7 +15807,7 @@ async function stClaude(env, o) {
     // S22: the answer streams. Three clocks run beside it: the idle limit (nothing at all for idleMs: abandoned, retried), the
     // cap (still writing after capMs: stopped, not retried) and the lease beat (renewed while the call runs; a renewal that
     // finds the job no longer this attempt's stops the call, so a cancel ends the generation and its cost)
-    const capMs = Number(env.STUDIO_STREAM_MAX_MS) || Math.max(600000, (Number(body.max_tokens) || 8000) * 40, Number(o.timeoutMs) || 0);
+    const capMs = stCapMs(env, body.max_tokens, o.timeoutMs);
     const ctl = new AbortController(); const counts = { thinking: 0, written: 0, t0: Date.now() };
     let why = '', reader = null, lastAt = Date.now();
     const stop = reason => { if (!why) why = reason; try { ctl.abort(); } catch (e) {} if (reader) { try { reader.cancel().catch(() => {}); } catch (e) {} } };
@@ -15786,9 +15825,27 @@ async function stClaude(env, o) {
     };
     // a job cancelled or taken over while this call was in flight files nothing from its answer
     const fenceNow = async () => { if (o.log && o.log.fence) await o.log.fence(); };
+    // p89: a job's call for a step named in STUDIO_FAST asks for fast output. A fast request the API refuses is sent again at
+    // normal speed here, under the same reservation: one counted call, and never a failed attempt of the job
+    const post = extra => fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }, body: JSON.stringify(Object.assign({}, body, extra || {}, { stream: true })), signal: ctl.signal });
+    const wantFast = stFastWanted(env, body.model, ticket && ticket.stage);
+    askedNow = wantFast ? 'fast' : 'standard'; refusedNow = null;
     try {
-      let r;
-      try { r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }, body: JSON.stringify(Object.assign({}, body, { stream: true })), signal: ctl.signal }); }
+      let r, preRaw = null;
+      sentNow = true;
+      try {
+        r = await post(wantFast ? { speed: 'fast' } : null);
+        if (wantFast && !r.ok && !why) {
+          const rawF = await r.text().catch(() => ''); let dF = {}; try { dF = JSON.parse(rawF) || {}; } catch (e) { dF = {}; }
+          const msgF = String((dF.error && dF.error.message) || '');
+          if (stFastRefusal(r.status, msgF)) {
+            refusedNow = { ms: Date.now() - counts.t0, status: r.status }; askedNow = 'standard'; counts.t0 = Date.now();
+            await stFastCount(env, { refused: 1 });
+            if (o.log) await o.log('info', 'fast mode was not available (' + r.status + ': ' + (msgF || 'no reason given').slice(0, 80) + '); ran at normal speed');
+            poke(); r = await post(null);
+          } else preRaw = rawF;   // not about speed: its body, already read, is handled below exactly as before
+        }
+      }
       catch (e) { await settle(false, null, why ? whyOutcome(why) : 'unknown'); if (why === 'fenced') await fenceNow(); if (why) return { status: 0, d: stStreamFail(why, idleMs, capMs, counts) }; throw e; }
       poke();
       const ctype = String((r.headers && r.headers.get && r.headers.get('content-type')) || '');
@@ -15814,7 +15871,7 @@ async function stClaude(env, o) {
       // not a stream: an error status, or a proxy that answered in one piece. The body is read as text first: a gateway page
       // (HTTP 502 / 504 / 524 as HTML), an empty body or a cut-off answer is an upstream failure with its status and an
       // excerpt, never an "empty answer" that looks like the model's own
-      const raw = await r.text().catch(() => ''); let d = {}; try { d = JSON.parse(raw); } catch (e) { d = {}; }
+      const raw = preRaw != null ? preRaw : await r.text().catch(() => ''); let d = {}; try { d = JSON.parse(raw); } catch (e) { d = {}; }
       if (why) { await settle(false, null, whyOutcome(why)); if (why === 'fenced') await fenceNow(); return { status: 0, d: stStreamFail(why, idleMs, capMs, counts) }; }
       if (!d || typeof d !== 'object') d = {};
       if (!d.error && (!r.ok || !Array.isArray(d.content))) d = { error: { type: 'upstream_' + r.status, message: 'HTTP ' + r.status + ' from the model API ' + (Array.isArray(d.content) ? 'with an unexpected body' : 'without a JSON answer') + (raw ? ' - ' + raw.replace(/\s+/g, ' ').trim().slice(0, 140) : ' (empty body)') + (r.ok ? '' : '; the request is retried') } };
@@ -15827,11 +15884,33 @@ async function stClaude(env, o) {
   const rec = { at: Date.now(), provider: 'anthropic', op: o.op || '', role: o.role || 'creative', model, effort: rich.output_config ? rich.output_config.effort : null, thinking: rich.thinking ? 'adaptive' : 'off', maxTok: base.max_tokens,
     images: imgs.map(im => ({ name: im.name || im.ref || (im.purpose ? im.purpose + ' reference' : 'the artwork'), purpose: im.purpose || '', mime: im.mime || 'image/png', kb: Math.round(String(im.b64).length * 0.75 / 1024), prepared: im.prepared || undefined })), system: String(o.system || ''), user: String(o.user || '') };
   if (o.log && Array.isArray(o.log.compiled)) o.log.compiled.push(rec);
+  // p89: every request this call sends is kept as an attempt - its room, its seconds, the tokens written, how it ended and its
+  // speed - so time that was thrown away (a cut-off answer asked for again) is on the record, not only the attempt that counted
+  rec.attempts = []; rec.totalMs = 0;
+  const once = async (body) => {
+    const t0 = Date.now(); sentNow = false; askedNow = 'standard'; refusedNow = null;
+    const push = a => { rec.attempts.push(a); rec.ms = a.ms; rec.totalMs += a.ms; };
+    const keep = (d, stop) => {
+      const u = (d && d.usage) || {}; const lost = refusedNow ? refusedNow.ms : 0;
+      // a fast request that was refused is an attempt of its own, then the request that answered
+      if (refusedNow) push({ maxTok: Number(body.max_tokens) || 0, ms: lost, out: null, stop: 'fast_refused', speed: 'fast' });
+      const speed = u.speed === 'fast' || (!u.speed && askedNow === 'fast') ? 'fast' : 'standard';
+      push({ maxTok: Number(body.max_tokens) || 0, ms: Math.max(0, Date.now() - t0 - lost), out: u.output_tokens == null ? null : Number(u.output_tokens), stop: String(stop || ''), speed });
+      return speed;
+    };
+    let out;
+    try { out = await onceRaw(body); } catch (e) { if (sentNow) keep(null, e && e.fenced ? 'fenced' : 'error'); throw e; }
+    const speed = keep(out.d, out.d && out.d.error ? (out.d.error.type || 'error') : (out.d && out.d.stop_reason) || '');
+    if (speed === 'fast' && out.d && !out.d.error) { const u = out.d.usage || {}; await stFastCount(env, { calls: 1, in: u.input_tokens, out: u.output_tokens }); }
+    return out;
+  };
   let res = await once(rich);
   if (res.d.error && res.status === 400 && rich !== base && /thinking|output_config|effort|adaptive/i.test(String(res.d.error.message || ''))) { if (o.log) await o.log('info', 'the model refused the thinking/effort fields (' + String(res.d.error.message || '').slice(0, 80) + '); repeated as a plain request'); rec.plain = 'the model refused the thinking and effort fields; repeated as a plain request'; rec.effort = null; rec.thinking = 'off'; res = await once(base); }
   // an answer that ran out of room is asked for once more with twice the room; a second cut-off is a failure, never parsed as partial JSON
   if (!res.d.error && res.d.stop_reason === 'max_tokens') {
-    const sent = rec.plain ? base : rich; const bigger = Math.min(64000, (sent.max_tokens || base.max_tokens) * 2);
+    const sent = rec.plain ? base : rich; const bigger = Math.min(ST_ROOM_MAX, (sent.max_tokens || base.max_tokens) * 2);
+    // p89: a call already given the most room is not sent again with the same room
+    if (bigger <= (sent.max_tokens || base.max_tokens)) { rec.error = 'truncated at ' + sent.max_tokens + ' tokens'; rec.answered = res.d.model || model; throw new Error('answer_truncated: the model ran out of room at ' + sent.max_tokens + ' tokens, the most one call is given, before finishing its answer (not retried)'); }
     if (o.log) await o.log('info', 'the answer reached its limit of ' + sent.max_tokens + ' tokens and was cut off; asked once more with ' + bigger);
     rec.truncatedFirst = sent.max_tokens; res = await once(Object.assign({}, sent, { max_tokens: bigger })); rec.maxTok = bigger;
     if (!res.d.error && res.d.stop_reason === 'max_tokens') { rec.error = 'truncated at ' + bigger + ' tokens'; rec.answered = res.d.model || model; throw new Error('answer_truncated: the model ran out of room twice (' + bigger + ' tokens) before finishing its answer (not retried)'); }
@@ -16807,6 +16886,24 @@ async function stIntelKnowledge(env, p, q, log) {
   if (log) await log('info', 'knowledge retrieved by relevance: ' + out.K.length + ' Mind passages, ' + out.N.length + ' live narratives, ' + out.A.length + ' alerts, ' + out.D.length + ' recorded decisions, ' + out.H.length + ' earlier choices, ' + out.S.length + ' sentiment lines');
   return out;
 }
+/** p89: run fn over items with at most `limit` in flight; results in the order of the items. After a failure nothing new
+ *  starts, the ones in flight finish, and the failure of the earliest item is thrown. */
+async function stPool(items, limit, fn) {
+  const out = new Array(items.length); let next = 0, failedAt = -1, err = null;
+  const lane = async () => { while (failedAt < 0 && next < items.length) { const i = next++; try { out[i] = await fn(items[i], i); } catch (e) { if (failedAt < 0 || i < failedAt) { failedAt = i; err = e; } } } };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(Number(limit) || 1, items.length)) }, lane));
+  if (failedAt >= 0) throw err;
+  return out;
+}
+/* p89 (review): a file being read is held several times over in memory (its bytes, their base64, the request that carries
+   them), and the worker has 128 MB for everything in flight. So files are read together only while the ones in flight stay
+   within ST_READ_TOGETHER bytes: small screenshots four at a time, large documents fewer, the largest alone. */
+const ST_READ_TOGETHER = 8 * 1048576;
+function stReadLanes(sizes) {
+  const big = sizes.slice().sort((a, b) => b - a); let k = 1, sum = big[0] || 0;
+  while (k < 4 && k < big.length && sum + big[k] <= ST_READ_TOGETHER) { sum += big[k]; k++; }
+  return k;
+}
 /** A file source (image or PDF) is read into paragraphs once, by the extraction model, before it is analysed. */
 async function stTranscribeSource(env, src, log) {
   if (!src.file || !env.MIND_DOCS) return null;
@@ -16890,19 +16987,31 @@ async function stAnalyseStage(env, job, p, log) {
   for (const sid of srcIds) { const s0 = await db.prepare('SELECT * FROM studio_sources WHERE id=? AND project=?').bind(sid, p.id).first(); if (s0) srcs.push(s0); }
   if (!srcs.length) throw new Error('no_source: analyse needs a source added to this project (not retried)');
   if (job.lease) await job.lease(300000);
-  const seenImages = [];
-  for (let i = 0; i < srcs.length; i++) {
-    if (!Object.keys(pjs(srcs[i].passages, {})).length && srcs[i].file) { const t = await stTranscribeSource(env, srcs[i], log); if (t && t.image && seenImages.length < 3) seenImages.push(t.image); srcs[i] = await db.prepare('SELECT * FROM studio_sources WHERE id=?').bind(srcs[i].id).first(); }
-  }
+  // p89: files not read yet are read together, up to four at a time (each reading writes only its own source's row); the
+  // paragraphs and the pictures shown to the reading keep the order of the sources, whichever reading finishes first.
+  // How many together follows their sizes (stReadLanes; a size storage will not give counts as large), and only the three
+  // pictures the reading is shown are kept: the rest are let go as soon as their text is written
+  const unread = srcs.map((s0, i) => i).filter(i => !Object.keys(pjs(srcs[i].passages, {})).length && srcs[i].file);
+  const sizes = await Promise.all(unread.map(async i => { try { const h = env.MIND_DOCS && typeof env.MIND_DOCS.head === 'function' ? await env.MIND_DOCS.head(srcs[i].file) : null; const n = h ? Number(h.size) : NaN; return n >= 0 ? n : ST_READ_TOGETHER; } catch (e) { return ST_READ_TOGETHER; } }));
+  const shown = new Set(unread.filter(i => srcs[i].kind !== 'pdf').slice(0, 3));
+  const read = await stPool(unread, stReadLanes(sizes), async i => { const t = await stTranscribeSource(env, srcs[i], log); srcs[i] = await db.prepare('SELECT * FROM studio_sources WHERE id=?').bind(srcs[i].id).first(); return t && shown.has(i) ? t.image : null; });
+  const seenImages = read.filter(Boolean);
   const items = []; srcs.forEach((s0, si) => { const ps = pjs(s0.passages, {}); Object.keys(ps).forEach(k => { if (items.length < 80 && String(ps[k] || '').trim()) items.push({ src: s0, si, key: k, text: String(ps[k]) }); }); });
   if (!items.length) throw new Error('empty_source: the source has no text to read (not retried)');
   const src = srcs[0]; const multi = srcs.length > 1; const guided = stWfOn(p);
   const keys = items.map((x, i) => 'P' + (i + 1));
   const passages = {}; items.forEach((x, i) => { passages[keys[i]] = x.text; });
-  let entM = null; try { entM = await entityMatcher(env); } catch (e) { entM = null; }
-  const prepass = stRelevancePrepass(items.map(x => x.text), { ns: p.ns, kit: (await brandKit(env, p.ns)) || {}, entities: entM });
+  // p89: what the reading needs about the client (the entity register, the kit, the compiled context, the matched knowledge)
+  // does not depend on one another, so the four loads start together and each is awaited where it is used; a load that
+  // fails is thrown at that point, as before
+  const hold = fn => { const h = (async () => fn())().then(v => ({ v }), e => ({ e })); return async () => { const r = await h; if (r.e) throw r.e; return r.v; }; };
+  const entH = hold(() => entityMatcher(env)); const kitH = hold(() => brandKit(env, p.ns));
+  const ccH = hold(() => stCompileContext(env, p, { channels: ((p.brief || {}).channels || []).filter(c => ST_CHANNELS[c]), log, stage: 'analyse', refs: null, art: 0 }));
+  const knowH = hold(() => stIntelKnowledge(env, p, items.slice(0, 6).map(x => x.text).join(' '), log));
+  let entM = null; try { entM = await entH(); } catch (e) { entM = null; }
+  const prepass = stRelevancePrepass(items.map(x => x.text), { ns: p.ns, kit: (await kitH()) || {}, entities: entM });
   if (log.phase) await log.phase('reading', 'Reading ' + items.length + ' paragraph' + (items.length === 1 ? '' : 's') + (multi ? ' from ' + srcs.length + ' sources' : ' of "' + stStr(src.name, 60) + '"') + ' against the client', { step: 'reading', completed: 0, total: 4 });
-  const cc = await stCompileContext(env, p, { channels: ((p.brief || {}).channels || []).filter(c => ST_CHANNELS[c]), log, stage: 'analyse', refs: null, art: 0 });
+  const cc = await ccH();
   const ctx = cc.ctx; const kit = ctx.kit || {};
   const camps = (kit.campaigns || []).filter(c => c && c.id && c.active !== false);
   const facts = (kit.facts || []).filter(f => f && f.text && f.status !== 'pending').slice(0, 60).map((f, i) => ({ id: 'F' + (i + 1), text: stStr(f.text, 300), campaign: f.campaign || '', source: stStr(f.source, 120) }));
@@ -16910,7 +17019,7 @@ async function stAnalyseStage(env, job, p, log) {
   const banned = bannedRows.map(b => b.term + (b.allowNegated ? ' (fine when negated)' : ''));
   const lexicon = CLIENT_ISSUES.filter(ci => ci.ns === p.ns).map(ci => ({ id: ci.id, label: ci.label }));
   if (log.phase) await log.phase('knowledge', 'Matching client knowledge: the Mind, live narratives, alerts, recorded decisions and sentiment', { step: 'knowledge', completed: 1, total: 4 });
-  const know = await stIntelKnowledge(env, p, items.slice(0, 6).map(x => x.text).join(' '), log);
+  const know = await knowH();
   const K = know.K;
   await log('info', 'client context: ' + ctx.client + ', ' + camps.length + ' campaign' + (camps.length === 1 ? '' : 's') + ', ' + facts.length + ' approved facts, ' + banned.length + ' banned terms, ' + lexicon.length + ' client issues');
   // in a guided project the directions are a later step, built on the objective, message and strategy the team confirms: the
@@ -23789,6 +23898,8 @@ Object.assign(__test, { denDocHead, denDesksDay, denNamesHidden });
 Object.assign(__test, { denNoNames, denUpDup, denUpFirst, DEN_PROTO_KEYS });
 // house references (15 December 2026): tests/studio-house-refs-worker.mjs
 Object.assign(__test, { stRefBundle, stCompileContext, stRefsForGemini, stHouseArt, stNewConcept, stSuggestFingerprint, stBriefNorm });
+// the speed release (p89, 23 December 2026): tests/studio-speed-worker.mjs
+Object.assign(__test, { stRoom, stCapMs, stFastSteps, stFastWanted, stFastRefusal, stPool });
 
 // Text that may reach a log line or an error answer: provider keys travel in URLs (?key=) and headers, so they are
 // struck out before anything is written. Secrets are never logged on purpose; this catches the accidental case.

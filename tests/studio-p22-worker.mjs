@@ -85,7 +85,7 @@ const runStrategy = async () => { const r = await req('POST', '/studio/job', { p
 await t('an answer cut off at its token limit is asked for once more with twice the room, and the high-effort call starts with room for thinking', async () => {
   STRAT.push(['{"problem":"Regional voters half-believe the subsidy line', 'max_tokens'], [JSON.stringify(STRATEGY), 'end_turn']);
   const n = SENT.length; const j = await runStrategy(); eq(j.state, 'done', j.error);
-  const calls = SENT.slice(n).filter(x => /creative strategist/.test(x.sys)); eq(calls.length, 2); ok(calls[0].max >= 16000 && calls[1].max === calls[0].max * 2, JSON.stringify(calls.map(c => c.max)));
+  const calls = SENT.slice(n).filter(x => /creative strategist/.test(x.sys)); eq(calls.length, 2); ok(calls[0].max >= 40000 && calls[1].max === Math.min(64000, calls[0].max * 2), JSON.stringify(calls.map(c => c.max)));   // p89: room the first time, never more than 64,000
   ok(j.progress.lines.some(l => /cut off; asked once more/.test(l.text)), 'the log says so');
 });
 await t('cut off twice is a failure with no retry; a strategy that is not JSON fails once - "strategy" is not a rate limit', async () => {

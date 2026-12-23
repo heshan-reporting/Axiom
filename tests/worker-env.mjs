@@ -26,6 +26,7 @@ export async function workerEnv(o) {
     MIND_DOCS: {
       put: async (k, v, opt) => { const b = typeof v === 'string' ? Buffer.from(v) : Buffer.from(v instanceof ArrayBuffer ? new Uint8Array(v) : v); r2.set(k, { v: b, o: opt }); },
       get: async k => { if (!r2.has(k)) return null; const x = r2.get(k); return { body: x.v, text: async () => x.v.toString(), json: async () => JSON.parse(x.v.toString()), arrayBuffer: async () => x.v.buffer.slice(x.v.byteOffset, x.v.byteOffset + x.v.byteLength), httpMetadata: (x.o || {}).httpMetadata }; },
+      head: async k => (r2.has(k) ? { size: r2.get(k).v.length, httpMetadata: (r2.get(k).o || {}).httpMetadata } : null),
       delete: async k => { r2.delete(k); },
       list: async ({ prefix } = {}) => ({ objects: Array.from(r2.keys()).filter(k => !prefix || k.indexOf(prefix) === 0).map(key => ({ key })), truncated: false }),
     },

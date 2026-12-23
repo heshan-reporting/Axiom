@@ -122,8 +122,12 @@ export async function makeStudio(opts) {
     if (u.indexOf('generativelanguage') >= 0) {
       if (/\/models\?/.test(u)) return new Response(JSON.stringify({ models: [{ name: 'models/gemini-3-pro-image' }] }), { status: 200 });
       calls.gemini++;
+      // p89: a suite may have the provider refuse chosen requests (by their order), to prove one failure does not stop the others
+      if (typeof providers.geminiFail === 'function' && providers.geminiFail(calls.gemini)) return new Response(JSON.stringify({ error: { code: 400, message: 'refused by the fixture' } }), { status: 400 });
       if (providers.gemini === 'down') return new Response(JSON.stringify({ error: { code: 503, message: 'The model is overloaded. Please try again later.' } }), { status: 503 });
       if (providers.gemini === 'slow') await new Promise(r => setTimeout(r, providers.slowMs));
+      // p89: a suite may give each image request its own delay (by its order), to stagger when pictures finish
+      if (typeof providers.geminiMs === 'function') await new Promise(r => setTimeout(r, providers.geminiMs(calls.gemini)));
       return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inline_data: { mime_type: 'image/png', data: PHOTO } }] } }] }), { status: 200 });
     }
     if (u.indexOf('api.anthropic.com/v1/models') >= 0) return new Response(JSON.stringify({ data: [{ id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }] }), { status: 200 });
@@ -138,6 +142,10 @@ export async function makeStudio(opts) {
       // a suite may answer a kind of call itself (opt-in, by its system prompt); every other call keeps the shared answers
       const own = custom.find(c => c.re.test(sys)); const answer = own ? own.fn(sys, user) : answerFor(sys, user);
       if (providers.claude === 'stream' && body.stream) return sseAnswer(JSON.stringify(answer), providers.streamMs || 8000, body.model, init && init.signal);
+      // p89: fastRefuse answers a request that asks for fast output as the API does when its fast rate limit is reached
+      if (providers.fastRefuse && body.speed === 'fast') return new Response(JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'This request would exceed the rate limit for fast mode' } }), { status: 429 });
+      // p89: claudeCut = n (or a function of the request) cuts answers off at the token limit, as the API does when max_tokens runs out
+      if (typeof providers.claudeCut === 'function' ? providers.claudeCut(sys, body) : providers.claudeCut > 0) { if (typeof providers.claudeCut !== 'function') providers.claudeCut--; return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(answer).slice(0, 12) }], stop_reason: 'max_tokens', model: body.model, usage: { input_tokens: 100, output_tokens: body.max_tokens } }), { status: 200 }); }
       return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(answer) }], stop_reason: 'end_turn', model: body.model }), { status: 200 });
     }
     if (u.startsWith('http://127.0.0.1')) return realFetch(url, init);
